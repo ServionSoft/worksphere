@@ -176,10 +176,13 @@ export function MessagingInbox({ portal }: { portal: MessagingPortal }) {
   const projectOptions = useMemo(() => {
     if (portal === "admin") return projects;
     if (portal === "client") {
-      return projects.filter((p) => p.clientId === user.clientId);
+      const ids = new Set(
+        [...(user.clientIds ?? []), user.clientId].filter(Boolean) as string[]
+      );
+      return projects.filter((p) => ids.has(p.clientId));
     }
     return projects;
-  }, [portal, projects, user.clientId]);
+  }, [portal, projects, user.clientId, user.clientIds]);
 
   const selectedRecipient = recipients.find((r) => r.id === recipientId);
 

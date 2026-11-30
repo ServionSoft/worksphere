@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { WorkSphereLogo } from "@/components/layout/logo";
+import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import {
   portalBreadcrumbs,
   type PortalNavItem,
@@ -44,6 +45,7 @@ interface PortalShellProps {
   portal: PortalKind;
   nav: PortalNavItem[];
   brandSubtitle: string;
+  showWorkspaceSwitcher?: boolean;
 }
 
 export function PortalShell({
@@ -51,6 +53,7 @@ export function PortalShell({
   portal,
   nav,
   brandSubtitle,
+  showWorkspaceSwitcher = false,
 }: PortalShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -76,6 +79,7 @@ export function PortalShell({
           onToggle={() => setCollapsed((v) => !v)}
           brandSubtitle={brandSubtitle}
           pathname={pathname}
+          showWorkspaceSwitcher={showWorkspaceSwitcher}
         />
       </div>
 
@@ -90,6 +94,7 @@ export function PortalShell({
             brandSubtitle={brandSubtitle}
             pathname={pathname}
             className="w-full border-r-0"
+            showWorkspaceSwitcher={showWorkspaceSwitcher}
           />
         </SheetContent>
       </Sheet>
@@ -251,6 +256,7 @@ function PortalSidebar({
   brandSubtitle,
   pathname,
   className,
+  showWorkspaceSwitcher = false,
 }: {
   nav: PortalNavItem[];
   collapsed: boolean;
@@ -259,6 +265,7 @@ function PortalSidebar({
   brandSubtitle: string;
   pathname: string;
   className?: string;
+  showWorkspaceSwitcher?: boolean;
 }) {
   return (
     <aside
@@ -283,6 +290,12 @@ function PortalSidebar({
           </Button>
         ) : null}
       </div>
+
+      {showWorkspaceSwitcher ? (
+        <div className="border-b border-sidebar-border px-3 py-3">
+          <WorkspaceSwitcher collapsed={collapsed} />
+        </div>
+      ) : null}
 
       {!collapsed ? (
         <div className="px-3 py-3">

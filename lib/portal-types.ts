@@ -59,7 +59,10 @@ export interface SessionUser {
   email: string;
   role: AppRole;
   portal: PortalKind;
+  /** Preferred / primary client row (legacy single-tenant UI). */
   clientId?: string;
+  /** All client rows linked to this profile across workspaces. */
+  clientIds?: string[];
   developerId?: string;
   title?: string;
 }

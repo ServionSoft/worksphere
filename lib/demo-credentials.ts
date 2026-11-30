@@ -50,6 +50,7 @@ export const DEMO_ACCOUNTS: Array<{
       role: "client",
       portal: "client",
       clientId: "client-charles",
+      clientIds: ["client-charles"],
       title: "Client",
     },
   },

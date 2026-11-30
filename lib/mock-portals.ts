@@ -28,6 +28,7 @@ export const demoUsers: SessionUser[] = [
     role: "client",
     portal: "client",
     clientId: "c1",
+    clientIds: ["c1"],
     title: "VP Product, Nova Retail",
   },
   {

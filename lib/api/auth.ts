@@ -78,13 +78,18 @@ export function sessionUserFromMe(
     return null;
   }
 
+  const clientIds = Array.isArray(profile.clientIds)
+    ? profile.clientIds.filter(Boolean)
+    : [];
+
   return {
     id: profile.id,
     name: profile.fullName,
     email: profile.email,
     role: pick.role,
     portal: portalForRole(pick.role),
-    clientId: profile.clientIds[0],
+    clientId: clientIds[0],
+    clientIds,
     developerId: profile.developerProfileId ?? undefined,
     title: profile.title ?? undefined,
   };

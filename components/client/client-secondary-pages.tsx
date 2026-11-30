@@ -13,7 +13,11 @@ import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
 import { formatCurrency, formatDate, formatShortDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
-import { clientDocuments, clientProjects } from "@/lib/portal-selectors";
+import {
+  clientDocuments,
+  clientProjects,
+  linkedClientIds,
+} from "@/lib/portal-selectors";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { toast } from "sonner";
 
@@ -27,7 +31,8 @@ export function ClientBillingPage() {
   const { user } = useRequiredAuth();
   const { invoices, updateInvoice } = useWorkspaceStore();
   const [filter, setFilter] = useState<"all" | "outstanding" | "paid">("all");
-  const mine = invoices.filter((i) => i.clientId === user.clientId);
+  const clientIds = linkedClientIds(user);
+  const mine = invoices.filter((i) => clientIds.includes(i.clientId));
   const outstandingInvoices = mine.filter(
     (i) => i.status === "sent" || i.status === "overdue" || i.status === "partial"
   );

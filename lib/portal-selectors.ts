@@ -50,12 +50,31 @@ export function normalizeTaskClientGate(task: Task): Task {
   };
 }
 
+/** All client org IDs linked to the signed-in user (multi-workspace safe). */
+export function linkedClientIds(user: SessionUser): string[] {
+  const ids = new Set<string>();
+  for (const id of user.clientIds ?? []) {
+    if (id) ids.add(id);
+  }
+  if (user.clientId) ids.add(user.clientId);
+  return [...ids];
+}
+
 export function clientProjects(projects: Project[], user: SessionUser) {
-  if (!user.clientId) return [];
-  // Demo seed map (c1 → p1/p6). API mode uses real UUIDs — match project.clientId.
-  const mapped = clientProjectAccess[user.clientId];
-  if (mapped) return projects.filter((p) => mapped.includes(p.id));
-  return projects.filter((p) => p.clientId === user.clientId);
+  const ids = linkedClientIds(user);
+  if (ids.length === 0) return [];
+  // Demo seed map (c1 → p1/p6). API mode uses real UUIDs — match any linked client.
+  const demoMapped = new Set<string>();
+  for (const id of ids) {
+    const mapped = clientProjectAccess[id];
+    if (mapped) mapped.forEach((pid) => demoMapped.add(pid));
+  }
+  if (demoMapped.size > 0) {
+    return projects.filter(
+      (p) => demoMapped.has(p.id) || ids.includes(p.clientId)
+    );
+  }
+  return projects.filter((p) => ids.includes(p.clientId));
 }
 
 export function clientMilestones(
