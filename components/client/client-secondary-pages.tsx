@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,10 +12,15 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
-import { createApiInvoiceCheckout } from "@/lib/api/workspace-api";
+import {
+  createApiInvoiceCheckout,
+  listApiInvoices,
+  listApiWorkspaces,
+} from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate, formatShortDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
+import type { Invoice } from "@/lib/portal-types";
 import {
   clientDocuments,
   clientProjects,
@@ -35,19 +40,100 @@ export function ClientBillingPage() {
   const searchParams = useSearchParams();
   const highlightId = searchParams.get("invoiceId");
   const cancelled = searchParams.get("cancelled");
-  const { invoices, updateInvoice, workspaceId, setWorkspaceId } =
-    useWorkspaceStore();
+  const {
+    invoices: storeInvoices,
+    updateInvoice,
+    workspaceId,
+    setWorkspaceId,
+    workspaces,
+    workspace,
+  } = useWorkspaceStore();
   const [filter, setFilter] = useState<"all" | "outstanding" | "paid">("all");
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [remoteInvoices, setRemoteInvoices] = useState<Invoice[] | null>(null);
+  const [loadingRemote, setLoadingRemote] = useState(false);
+  const [workspaceLabels, setWorkspaceLabels] = useState<
+    Record<string, string>
+  >({});
   const apiMode = isApiDataSource();
   const clientIds = linkedClientIds(user);
-  const mine = invoices.filter((i) => clientIds.includes(i.clientId));
+
+  const reloadRemoteInvoices = useCallback(async () => {
+    if (!apiMode) return;
+    setLoadingRemote(true);
+    try {
+      let directory = workspaces;
+      try {
+        const remoteDir = await listApiWorkspaces();
+        if (remoteDir.length > 0) directory = remoteDir;
+      } catch {
+        /* fall back to store directory */
+      }
+      const labels: Record<string, string> = {};
+      for (const w of directory) {
+        if (w.id) labels[w.id] = w.name;
+      }
+      setWorkspaceLabels(labels);
+
+      const ids = [
+        ...new Set(
+          [...directory.map((w) => w.id), workspaceId].filter(Boolean)
+        ),
+      ];
+      if (ids.length === 0) {
+        setRemoteInvoices([]);
+        return;
+      }
+      const batches = await Promise.all(
+        ids.map(async (wsId) => {
+          try {
+            const rows = await listApiInvoices(wsId);
+            return rows.map((row) => ({
+              ...row,
+              workspaceId: row.workspaceId || wsId,
+            }));
+          } catch {
+            return [] as Invoice[];
+          }
+        })
+      );
+      const byId = new Map<string, Invoice>();
+      for (const row of batches.flat()) {
+        if (row?.id) byId.set(row.id, row);
+      }
+      setRemoteInvoices([...byId.values()]);
+    } finally {
+      setLoadingRemote(false);
+    }
+  }, [apiMode, workspaces, workspaceId]);
+
+  useEffect(() => {
+    void reloadRemoteInvoices();
+  }, [reloadRemoteInvoices]);
+
+  const sourceInvoices = apiMode
+    ? (remoteInvoices ?? storeInvoices)
+    : storeInvoices;
+
+  const mine = useMemo(() => {
+    const filtered =
+      clientIds.length > 0
+        ? sourceInvoices.filter((i) => clientIds.includes(i.clientId))
+        : sourceInvoices;
+    return [...filtered].sort((a, b) => {
+      const aTime = Date.parse(a.issuedAt || "") || 0;
+      const bTime = Date.parse(b.issuedAt || "") || 0;
+      return bTime - aTime;
+    });
+  }, [sourceInvoices, clientIds]);
+
   const outstandingInvoices = mine.filter(
     (i) =>
       i.status === "sent" || i.status === "overdue" || i.status === "partial"
   );
   const outstanding = outstandingInvoices.reduce(
-    (sum, i) => sum + (i.amountDue ?? Math.max(0, i.amount - (i.amountPaid ?? 0))),
+    (sum, i) =>
+      sum + (i.amountDue ?? Math.max(0, i.amount - (i.amountPaid ?? 0))),
     0
   );
   const paidInvoices = mine.filter((i) => i.status === "paid");
@@ -58,21 +144,31 @@ export function ClientBillingPage() {
         ? paidInvoices
         : mine;
 
-  async function payNow(invoiceId: string) {
+  const workspaceNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const w of workspaces) map.set(w.id, w.name);
+    for (const [id, name] of Object.entries(workspaceLabels)) {
+      map.set(id, name);
+    }
+    return map;
+  }, [workspaces, workspaceLabels]);
+
+  async function payNow(invoice: Invoice) {
     if (!apiMode) {
-      updateInvoice(invoiceId, { status: "paid" });
+      updateInvoice(invoice.id, { status: "paid" });
       toast.success("Payment recorded", {
         description: "Demo mode — no Stripe charge.",
       });
       return;
     }
-    if (!workspaceId) {
+    const checkoutWs = invoice.workspaceId || workspaceId;
+    if (!checkoutWs) {
       toast.error("No workspace selected");
       return;
     }
-    setPayingId(invoiceId);
+    setPayingId(invoice.id);
     try {
-      const session = await createApiInvoiceCheckout(workspaceId, invoiceId);
+      const session = await createApiInvoiceCheckout(checkoutWs, invoice.id);
       if (!session.url) throw new Error("Checkout URL missing");
       window.location.href = session.url;
     } catch (err) {
@@ -82,19 +178,35 @@ export function ClientBillingPage() {
     }
   }
 
+  async function refresh() {
+    if (apiMode) {
+      await reloadRemoteInvoices();
+      if (workspaceId) setWorkspaceId(workspaceId);
+      return;
+    }
+    setWorkspaceId(workspaceId);
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Billing"
-        description="View invoices and pay remaining balances securely via Stripe Checkout."
+        description={
+          apiMode
+            ? `Invoices across your linked workspaces${
+                workspace?.name ? ` · viewing ${workspace.name}` : ""
+              }. Pay remaining balances via Stripe Checkout.`
+            : "View invoices and pay remaining balances securely via Stripe Checkout."
+        }
         actions={
           apiMode ? (
             <Button
               size="sm"
               variant="outline"
-              onClick={() => setWorkspaceId(workspaceId)}
+              disabled={loadingRemote}
+              onClick={() => void refresh()}
             >
-              Refresh
+              {loadingRemote ? "Refreshing…" : "Refresh"}
             </Button>
           ) : null
         }
@@ -138,6 +250,8 @@ export function ClientBillingPage() {
               inv.amountDue ??
               Math.max(0, inv.amount - (inv.amountPaid ?? 0));
             const highlighted = highlightId === inv.id;
+            const wsLabel =
+              inv.workspaceId && workspaceNameById.get(inv.workspaceId);
             return (
               <li
                 key={inv.id}
@@ -150,6 +264,7 @@ export function ClientBillingPage() {
                     {inv.number} · {inv.projectName || "Project"}
                   </p>
                   <p className="text-xs text-muted-foreground">
+                    {wsLabel ? `${wsLabel} · ` : ""}
                     {inv.milestoneTitle ? `${inv.milestoneTitle} · ` : ""}
                     Issued {formatDate(inv.issuedAt)} · Due{" "}
                     {formatDate(inv.dueAt)} · {inv.status}
@@ -174,7 +289,7 @@ export function ClientBillingPage() {
                     <Button
                       size="sm"
                       disabled={payingId === inv.id}
-                      onClick={() => void payNow(inv.id)}
+                      onClick={() => void payNow(inv)}
                     >
                       {payingId === inv.id ? "Redirecting…" : "Pay Now"}
                     </Button>
@@ -185,7 +300,9 @@ export function ClientBillingPage() {
           })}
           {visible.length === 0 ? (
             <li className="px-5 py-10 text-center text-sm text-muted-foreground">
-              No invoices in this filter.
+              {loadingRemote
+                ? "Loading invoices…"
+                : "No invoices yet. If your admin just issued one, hit Refresh — billing includes every workspace linked to your account."}
             </li>
           ) : null}
         </ul>

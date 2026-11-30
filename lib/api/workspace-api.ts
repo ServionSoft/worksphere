@@ -1474,6 +1474,12 @@ export function dismissApiNotification(
   );
 }
 
+export function listApiInvoices(workspaceId: string) {
+  return apiFetch<Invoice[]>(`/api/workspaces/${workspaceId}/invoices`, {
+    workspaceId,
+  });
+}
+
 export function createApiInvoice(
   workspaceId: string,
   invoice: Partial<Invoice> & {
