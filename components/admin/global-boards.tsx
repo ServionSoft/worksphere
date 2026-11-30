@@ -5,9 +5,13 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
+  closestCorners,
+  pointerWithin,
+  rectIntersection,
   useSensor,
   useSensors,
-  closestCorners,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
   useDroppable,
@@ -54,6 +58,24 @@ const columns: Array<{ id: TaskStatus; title: string }> = [
   { id: "blocked", title: "Blocked" },
 ];
 
+function columnDropId(status: TaskStatus) {
+  return `column:${status}`;
+}
+
+function parseColumnStatus(id: string): TaskStatus | null {
+  if (!id.startsWith("column:")) return null;
+  const status = id.slice("column:".length) as TaskStatus;
+  return columns.some((c) => c.id === status) ? status : null;
+}
+
+const boardCollision: CollisionDetection = (args) => {
+  const pointerHits = pointerWithin(args);
+  if (pointerHits.length > 0) return pointerHits;
+  const rectHits = rectIntersection(args);
+  if (rectHits.length > 0) return rectHits;
+  return closestCorners(args);
+};
+
 export function GlobalBoards() {
   const { tasks, projects, updateTaskStatus } = useWorkspaceStore();
   const [projectFilter, setProjectFilter] = useState<string>("all");
@@ -82,11 +104,25 @@ export function GlobalBoards() {
   const activeTask = boardTasks.find((t) => t.id === activeId) ?? null;
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 180, tolerance: 6 },
+    })
   );
 
   function onDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id));
+  }
+
+  function resolveDropStatus(overId: string, overData: unknown): TaskStatus | null {
+    const data = overData as
+      | { type?: string; status?: TaskStatus }
+      | undefined;
+    if (data?.type === "column" && data.status) return data.status;
+    if (data?.type === "task" && data.status) return data.status;
+    const fromColumn = parseColumnStatus(overId);
+    if (fromColumn) return fromColumn;
+    return boardTasks.find((t) => t.id === overId)?.status ?? null;
   }
 
   function onDragEnd(event: DragEndEvent) {
@@ -95,13 +131,9 @@ export function GlobalBoards() {
     if (!over) return;
 
     const taskId = String(active.id);
-    const overId = String(over.id);
-
-    const overColumn = columns.find((c) => c.id === overId)?.id;
-    const overTask = boardTasks.find((t) => t.id === overId);
-    const nextStatus = overColumn ?? overTask?.status;
-
+    const nextStatus = resolveDropStatus(String(over.id), over.data.current);
     if (!nextStatus) return;
+
     const current = boardTasks.find((t) => t.id === taskId);
     if (!current || current.status === nextStatus) return;
 
@@ -115,7 +147,7 @@ export function GlobalBoards() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Tasks & Boards"
-        description="Cross-project Kanban for every workspace task."
+        description="Drag cards between columns to update status."
         actions={
           <Button onClick={() => setCreateOpen(true)}>
             <Plus data-icon="inline-start" />
@@ -163,9 +195,10 @@ export function GlobalBoards() {
 
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCorners}
+        collisionDetection={boardCollision}
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
+        onDragCancel={() => setActiveId(null)}
       >
         <div className="flex gap-3 overflow-x-auto pb-2">
           {columns.map((column) => {
@@ -181,7 +214,7 @@ export function GlobalBoards() {
             );
           })}
         </div>
-        <DragOverlay>
+        <DragOverlay dropAnimation={null}>
           {activeTask ? <TaskCard task={activeTask} dragging /> : null}
         </DragOverlay>
       </DndContext>
@@ -202,14 +235,16 @@ function KanbanColumn({
   count: number;
   tasks: Task[];
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id });
+  const { setNodeRef, isOver } = useDroppable({
+    id: columnDropId(id),
+    data: { type: "column", status: id },
+  });
 
   return (
     <div
-      ref={setNodeRef}
       className={cn(
         "flex w-72 shrink-0 flex-col rounded-xl border border-border bg-muted/30",
-        isOver && "ring-2 ring-primary/30"
+        isOver && "ring-2 ring-primary/40 bg-primary/5"
       )}
     >
       <div className="flex items-center justify-between px-3 py-2.5">
@@ -224,10 +259,18 @@ function KanbanColumn({
         items={tasks.map((t) => t.id)}
         strategy={verticalListSortingStrategy}
       >
-        <div className="flex min-h-24 flex-col gap-2 px-2 pb-3">
+        <div
+          ref={setNodeRef}
+          className="flex min-h-40 flex-1 flex-col gap-2 px-2 pb-3"
+        >
           {tasks.map((task) => (
             <SortableTaskCard key={task.id} task={task} />
           ))}
+          {tasks.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/80 px-3 py-8 text-center text-[11px] text-muted-foreground">
+              Drop tasks here
+            </div>
+          ) : null}
         </div>
       </SortableContext>
     </div>
@@ -235,8 +278,17 @@ function KanbanColumn({
 }
 
 function SortableTaskCard({ task }: { task: Task }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: task.id,
+    data: { type: "task", status: task.status },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -244,8 +296,17 @@ function SortableTaskCard({ task }: { task: Task }) {
   };
 
   return (
-    <div ref={setNodeRef} style={style} className={cn(isDragging && "opacity-40")}>
-      <TaskCard task={task} handleProps={{ ...attributes, ...listeners }} />
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn(
+        "touch-none cursor-grab active:cursor-grabbing",
+        isDragging && "opacity-30"
+      )}
+      {...attributes}
+      {...listeners}
+    >
+      <TaskCard task={task} />
     </div>
   );
 }
@@ -253,28 +314,21 @@ function SortableTaskCard({ task }: { task: Task }) {
 function TaskCard({
   task,
   dragging,
-  handleProps,
 }: {
   task: Task;
   dragging?: boolean;
-  handleProps?: Record<string, unknown>;
 }) {
   return (
     <div
       className={cn(
         "rounded-lg border border-border bg-card p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
-        dragging && "shadow-md ring-1 ring-primary/20"
+        dragging && "shadow-lg ring-2 ring-primary/25"
       )}
     >
       <div className="flex items-start gap-1.5">
-        <button
-          type="button"
-          className="mt-0.5 cursor-grab text-muted-foreground active:cursor-grabbing"
-          {...handleProps}
-          aria-label="Drag task"
-        >
+        <span className="mt-0.5 text-muted-foreground" aria-hidden>
           <GripVertical className="size-3.5" />
-        </button>
+        </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium leading-snug text-foreground">
             {task.title}
