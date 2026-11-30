@@ -1,0 +1,161 @@
+export type GanttZoom = "day" | "week" | "month";
+
+export const PX_PER_DAY: Record<GanttZoom, number> = {
+  day: 32,
+  week: 14,
+  month: 5,
+};
+
+/** Parse YYYY-MM-DD as local midnight. */
+export function parseDay(iso: string): Date {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function toIsoDay(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function addDays(iso: string, days: number): string {
+  const d = parseDay(iso);
+  d.setDate(d.getDate() + days);
+  return toIsoDay(d);
+}
+
+/** Whole calendar days from a → b (can be negative). */
+export function diffDays(a: string, b: string): number {
+  const ms = parseDay(b).getTime() - parseDay(a).getTime();
+  return Math.round(ms / 86400000);
+}
+
+export function minIso(dates: string[]): string | null {
+  const valid = dates.filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d));
+  if (valid.length === 0) return null;
+  return valid.reduce((a, b) => (a < b ? a : b));
+}
+
+export function maxIso(dates: string[]): string | null {
+  const valid = dates.filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d));
+  if (valid.length === 0) return null;
+  return valid.reduce((a, b) => (a > b ? a : b));
+}
+
+export function computeRange(
+  dates: string[],
+  paddingDays: number
+): { start: string; end: string } {
+  const today = toIsoDay(new Date());
+  const start = minIso(dates) ?? today;
+  const end = maxIso(dates) ?? addDays(today, 30);
+  return {
+    start: addDays(start, -paddingDays),
+    end: addDays(end, paddingDays),
+  };
+}
+
+export function dateToX(
+  date: string,
+  rangeStart: string,
+  pxPerDay: number
+): number {
+  return diffDays(rangeStart, date) * pxPerDay;
+}
+
+export function xToDate(
+  x: number,
+  rangeStart: string,
+  pxPerDay: number
+): string {
+  const days = Math.round(x / pxPerDay);
+  return addDays(rangeStart, days);
+}
+
+export interface GanttTick {
+  date: string;
+  label: string;
+  x: number;
+  major: boolean;
+}
+
+export function buildTicks(
+  rangeStart: string,
+  rangeEnd: string,
+  zoom: GanttZoom,
+  pxPerDay: number
+): GanttTick[] {
+  const ticks: GanttTick[] = [];
+  const start = parseDay(rangeStart);
+  const end = parseDay(rangeEnd);
+
+  if (zoom === "day") {
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const iso = toIsoDay(cursor);
+      const day = cursor.getDate();
+      const isMonday = cursor.getDay() === 1;
+      ticks.push({
+        date: iso,
+        label:
+          day === 1 || isMonday
+            ? cursor.toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+              })
+            : String(day),
+        x: dateToX(iso, rangeStart, pxPerDay),
+        major: day === 1 || isMonday,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return ticks;
+  }
+
+  if (zoom === "week") {
+    const cursor = new Date(start);
+    const day = cursor.getDay();
+    const toMon = day === 0 ? -6 : 1 - day;
+    cursor.setDate(cursor.getDate() + toMon);
+    while (cursor <= end) {
+      const iso = toIsoDay(cursor);
+      ticks.push({
+        date: iso,
+        label: cursor.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        }),
+        x: dateToX(iso, rangeStart, pxPerDay),
+        major: cursor.getDate() <= 7,
+      });
+      cursor.setDate(cursor.getDate() + 7);
+    }
+    return ticks;
+  }
+
+  const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
+  while (cursor <= end) {
+    const iso = toIsoDay(cursor);
+    ticks.push({
+      date: iso,
+      label: cursor.toLocaleDateString("en-US", {
+        month: "short",
+        year: "2-digit",
+      }),
+      x: dateToX(iso, rangeStart, pxPerDay),
+      major: true,
+    });
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+  return ticks;
+}
+
+export function clampRange(
+  start: string,
+  end: string
+): { start: string; end: string } {
+  if (end < start) return { start, end: addDays(start, 1) };
+  if (start === end) return { start, end: addDays(start, 1) };
+  return { start, end };
+}

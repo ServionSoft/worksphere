@@ -267,7 +267,11 @@ interface WorkspaceStoreValue {
     confirmName: string
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
-  updateTask: (taskId: string, patch: Partial<Task>) => void;
+  updateTask: (
+    taskId: string,
+    patch: Partial<Task>,
+    options?: { remote?: boolean }
+  ) => void;
   addTask: (task: Task) => void;
   deleteTask: (taskId: string) => void;
   authorizeTaskForClient: (taskId: string) => void;
@@ -1426,15 +1430,23 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
     [authorizeTaskForClient, notify, projects, syncMilestoneAfterTasks, tasks]
   );
 
-  const updateTask = useCallback((taskId: string, patch: Partial<Task>) => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t))
-    );
-    runApi(
-      () => patchApiTask(workspaceIdRef.current, taskId, patch),
-      "Update task"
-    );
-  }, []);
+  const updateTask = useCallback(
+    (
+      taskId: string,
+      patch: Partial<Task>,
+      options?: { remote?: boolean }
+    ) => {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t))
+      );
+      if (options?.remote === false) return;
+      runApi(
+        () => patchApiTask(workspaceIdRef.current, taskId, patch),
+        "Update task"
+      );
+    },
+    []
+  );
 
   const addTask = useCallback((task: Task) => {
     setTasks((prev) => [task, ...prev]);

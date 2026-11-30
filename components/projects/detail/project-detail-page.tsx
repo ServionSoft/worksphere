@@ -258,7 +258,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <ProjectTaskTable project={project} />
         </TabsContent>
         <TabsContent value="timeline" className="mt-4">
-          <ProjectGantt project={project} tasks={projectTasks} />
+          <ProjectGantt project={project} tasks={projectTasks} interactive />
         </TabsContent>
         <TabsContent value="milestones" className="mt-4">
           <ProjectMilestones projectId={project.id} />
