@@ -286,6 +286,29 @@ export interface MessagingRecipient {
   projectIds: string[];
 }
 
+export interface InvoiceItem {
+  id?: string;
+  description: string;
+  quantity?: number;
+  unitAmount: number;
+  amount?: number;
+  milestoneId?: string;
+}
+
+export interface InvoicePayment {
+  id: string;
+  invoiceId: string;
+  amount: number;
+  currency: string;
+  status: string;
+  provider?: string;
+  providerRef?: string;
+  paidAt?: string;
+  stripeCheckoutSessionId?: string;
+  stripePaymentIntentId?: string;
+  createdAt?: string;
+}
+
 export interface Invoice {
   id: string;
   clientId: string;
@@ -293,12 +316,20 @@ export interface Invoice {
   projectName: string;
   number: string;
   amount: number;
+  amountPaid?: number;
+  amountDue?: number;
   currency: string;
   status: InvoiceStatus;
   issuedAt: string;
   dueAt: string;
   paidAt?: string;
+  sentAt?: string;
+  paymentTerms?: string;
   milestoneTitle?: string;
+  stripeCheckoutSessionId?: string;
+  stripePaymentIntentId?: string;
+  items?: InvoiceItem[];
+  workspaceId?: string;
 }
 
 export type PayoutStatus =

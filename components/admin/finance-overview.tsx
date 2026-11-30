@@ -19,21 +19,22 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   fetchApiFeeSettings,
+  fetchApiPaymentProofDownloadUrl,
+  getApiStripeBillingStatus,
   placeApiPayoutHold,
   putApiFeeSettings,
   refreshApiPayoutEligibility,
   resolveApiPayoutHold,
+  sendApiInvoice,
 } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { ChangeOrdersPanel } from "@/components/admin/change-orders-panel";
+import { IssueInvoiceDialog } from "@/components/admin/issue-invoice-dialog";
 import { MarkPaidDialog } from "@/components/admin/mark-paid-dialog";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { MilestoneFinancePanel } from "@/components/projects/detail/milestone-finance-panel";
 import type { EarningRecord } from "@/lib/portal-types";
-import {
-  fetchApiPaymentProofDownloadUrl,
-} from "@/lib/api/workspace-api";
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -63,6 +64,8 @@ export function FinanceOverview() {
   const [feeBusy, setFeeBusy] = useState(false);
   const [holdIds, setHoldIds] = useState<Record<string, string>>({});
   const [payTarget, setPayTarget] = useState<EarningRecord | null>(null);
+  const [issueOpen, setIssueOpen] = useState(false);
+  const [stripeConfigured, setStripeConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!workspace?.id || !isApiDataSource()) return;
@@ -76,6 +79,13 @@ export function FinanceOverview() {
       })
       .catch(() => {
         /* fee settings optional until migration */
+      });
+    void getApiStripeBillingStatus(workspace.id)
+      .then((s) => {
+        if (!cancelled) setStripeConfigured(s.configured);
+      })
+      .catch(() => {
+        if (!cancelled) setStripeConfigured(false);
       });
     return () => {
       cancelled = true;
@@ -351,7 +361,16 @@ export function FinanceOverview() {
         <TabsContent value="invoices" className="mt-4">
           <SectionCard
             title="Client invoices"
-            description="Mark draft invoices as sent, or mark outstanding invoices paid."
+            description={
+              stripeConfigured === false
+                ? "Issue and send invoices. Stripe Checkout is not configured yet — clients cannot Pay Now until STRIPE_SECRET_KEY is set."
+                : "Issue invoices; clients pay remaining balance via Stripe. Paid status comes from verified webhooks only."
+            }
+            action={
+              <Button size="sm" onClick={() => setIssueOpen(true)}>
+                Issue invoice
+              </Button>
+            }
             bodyClassName="p-0"
           >
             <Table>
@@ -369,10 +388,9 @@ export function FinanceOverview() {
               <TableBody>
                 {invoices.map((inv) => {
                   const canSend = inv.status === "draft";
-                  const canPay =
-                    inv.status === "sent" ||
-                    inv.status === "overdue" ||
-                    inv.status === "partial";
+                  const paid = inv.amountPaid ?? 0;
+                  const due =
+                    inv.amountDue ?? Math.max(0, inv.amount - paid);
                   return (
                     <TableRow key={inv.id}>
                       <TableCell>
@@ -381,6 +399,11 @@ export function FinanceOverview() {
                           {inv.milestoneTitle ? (
                             <p className="text-xs text-muted-foreground">
                               {inv.milestoneTitle}
+                            </p>
+                          ) : null}
+                          {inv.stripePaymentIntentId ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              PI {inv.stripePaymentIntentId.slice(0, 18)}…
                             </p>
                           ) : null}
                         </div>
@@ -393,7 +416,17 @@ export function FinanceOverview() {
                         {formatDate(inv.dueAt)}
                       </TableCell>
                       <TableCell className="tabular-nums font-medium">
-                        {formatCurrency(inv.amount, inv.currency)}
+                        <div>
+                          {formatCurrency(inv.amount, inv.currency)}
+                          {paid > 0 ? (
+                            <p className="text-xs font-normal text-muted-foreground">
+                              Paid {formatCurrency(paid, inv.currency)}
+                              {due > 0
+                                ? ` · due ${formatCurrency(due, inv.currency)}`
+                                : ""}
+                            </p>
+                          ) : null}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="capitalize">
@@ -407,33 +440,38 @@ export function FinanceOverview() {
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                updateInvoice(inv.id, { status: "sent" });
-                                toast.success("Invoice sent", {
-                                  description: `${inv.number} marked sent (demo).`,
-                                });
+                                if (isApiDataSource() && workspace?.id) {
+                                  void sendApiInvoice(workspace.id, inv.id)
+                                    .then((remote) => {
+                                      updateInvoice(inv.id, remote);
+                                      toast.success("Invoice sent", {
+                                        description: remote.number,
+                                      });
+                                      setWorkspaceId(workspace.id);
+                                    })
+                                    .catch((err) => {
+                                      toast.error("Send failed", {
+                                        description:
+                                          err instanceof Error
+                                            ? err.message
+                                            : String(err),
+                                      });
+                                    });
+                                } else {
+                                  updateInvoice(inv.id, { status: "sent" });
+                                  toast.success("Invoice sent (demo)");
+                                }
                               }}
                             >
-                              Mark sent
+                              Send
                             </Button>
-                          ) : null}
-                          {canPay ? (
-                            <Button
-                              size="sm"
-                              onClick={() => {
-                                updateInvoice(inv.id, { status: "paid" });
-                                toast.success("Invoice paid", {
-                                  description: `${inv.number} marked paid (demo).`,
-                                });
-                              }}
-                            >
-                              Mark paid
-                            </Button>
-                          ) : null}
-                          {!canSend && !canPay ? (
+                          ) : (
                             <span className="text-xs text-muted-foreground">
-                              —
+                              {inv.status === "paid"
+                                ? "Settled"
+                                : "Awaiting Stripe"}
                             </span>
-                          ) : null}
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -452,6 +490,7 @@ export function FinanceOverview() {
               </TableBody>
             </Table>
           </SectionCard>
+          <IssueInvoiceDialog open={issueOpen} onOpenChange={setIssueOpen} />
         </TabsContent>
 
         <TabsContent value="earnings" className="mt-4">

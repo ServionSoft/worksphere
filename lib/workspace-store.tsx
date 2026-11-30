@@ -3152,12 +3152,20 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateInvoice = useCallback((id: string, patch: Partial<Invoice>) => {
+    // API mode: payment status comes from Stripe webhooks only.
+    if (
+      apiMode &&
+      (patch.status === ("paid" as InvoiceStatus) ||
+        patch.status === ("partial" as InvoiceStatus))
+    ) {
+      return;
+    }
     setInvoices((prev) =>
       prev.map((i) => {
         if (i.id !== id) return i;
         const next = { ...i, ...patch };
         if (patch.status === ("paid" as InvoiceStatus) && !next.paidAt) {
-          next.paidAt = "2026-03-11";
+          next.paidAt = new Date().toISOString().slice(0, 10);
         }
         return next;
       })
@@ -3166,7 +3174,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       () => patchApiInvoice(workspaceIdRef.current, id, patch),
       "Update invoice"
     );
-  }, []);
+  }, [apiMode]);
 
   const markEarningPaid = useCallback(
     (

@@ -1474,18 +1474,46 @@ export function dismissApiNotification(
   );
 }
 
-export function createApiInvoice(workspaceId: string, invoice: Invoice) {
+export function createApiInvoice(
+  workspaceId: string,
+  invoice: Partial<Invoice> & {
+    clientId: string;
+    amount?: number;
+    items?: Invoice["items"];
+    saveAs?: "draft" | "send";
+    paymentTerms?: string;
+  }
+) {
   return apiFetch<Invoice>(`/api/workspaces/${workspaceId}/invoices`, {
     method: "POST",
     workspaceId,
-    body: JSON.stringify(invoice),
+    body: JSON.stringify({
+      clientId: invoice.clientId,
+      projectId: invoice.projectId || null,
+      number: invoice.number,
+      amount: invoice.amount,
+      currency: invoice.currency,
+      status: invoice.status,
+      issuedAt: invoice.issuedAt,
+      dueAt: invoice.dueAt,
+      milestoneTitle: invoice.milestoneTitle,
+      paymentTerms: invoice.paymentTerms,
+      saveAs: invoice.saveAs,
+      items: invoice.items?.map((item) => ({
+        description: item.description,
+        quantity: item.quantity,
+        unitAmount: item.unitAmount,
+        amount: item.amount,
+        milestoneId: item.milestoneId,
+      })),
+    }),
   });
 }
 
 export function patchApiInvoice(
   workspaceId: string,
   invoiceId: string,
-  patch: Partial<Invoice>
+  patch: Partial<Invoice> & { paymentTerms?: string | null; items?: Invoice["items"] }
 ) {
   return apiFetch<Invoice>(
     `/api/workspaces/${workspaceId}/invoices/${invoiceId}`,
@@ -1494,6 +1522,71 @@ export function patchApiInvoice(
       workspaceId,
       body: JSON.stringify(patch),
     }
+  );
+}
+
+export function getApiInvoice(workspaceId: string, invoiceId: string) {
+  return apiFetch<Invoice>(
+    `/api/workspaces/${workspaceId}/invoices/${invoiceId}`,
+    { workspaceId }
+  );
+}
+
+export function sendApiInvoice(workspaceId: string, invoiceId: string) {
+  return apiFetch<Invoice>(
+    `/api/workspaces/${workspaceId}/invoices/${invoiceId}/send`,
+    { method: "POST", workspaceId }
+  );
+}
+
+export function createApiInvoiceCheckout(
+  workspaceId: string,
+  invoiceId: string
+) {
+  return apiFetch<{
+    url: string;
+    sessionId: string;
+    amountDue: number;
+    currency: string;
+  }>(`/api/workspaces/${workspaceId}/invoices/${invoiceId}/checkout`, {
+    method: "POST",
+    workspaceId,
+  });
+}
+
+export function listApiInvoicePayments(
+  workspaceId: string,
+  invoiceId: string
+) {
+  return apiFetch<import("@/lib/portal-types").InvoicePayment[]>(
+    `/api/workspaces/${workspaceId}/invoices/${invoiceId}/payments`,
+    { workspaceId }
+  );
+}
+
+export function getApiStripeBillingStatus(workspaceId: string) {
+  return apiFetch<{
+    configured: boolean;
+    webhookConfigured: boolean;
+    publishableKeyPresent: boolean;
+    provider: string;
+  }>(`/api/workspaces/${workspaceId}/billing/stripe-status`, { workspaceId });
+}
+
+export function getApiCheckoutSessionStatus(
+  workspaceId: string,
+  sessionId: string
+) {
+  return apiFetch<{
+    sessionId: string;
+    paymentStatus: string | null;
+    status: string | null;
+    invoiceId: string | null;
+    amountTotal: number | null;
+    currency: string | null;
+  }>(
+    `/api/workspaces/${workspaceId}/billing/checkout-session?sessionId=${encodeURIComponent(sessionId)}`,
+    { workspaceId }
   );
 }
 

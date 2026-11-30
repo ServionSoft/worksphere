@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { IssueInvoiceDialog } from "@/components/admin/issue-invoice-dialog";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared/section-card";
 import {
@@ -15,9 +16,18 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 
 export function MilestoneFinancePanel({ projectId }: { projectId: string }) {
-  const { workspace, milestones, setWorkspaceId } = useWorkspaceStore();
+  const { workspace, milestones, projects, setWorkspaceId } =
+    useWorkspaceStore();
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [invoicePreset, setInvoicePreset] = useState<{
+    clientId?: string;
+    projectId?: string;
+    milestoneId?: string;
+    milestoneTitle?: string;
+    amount?: number;
+    currency?: string;
+  } | null>(null);
   const [data, setData] = useState<{
     totals: Record<string, number | null>;
     milestones: Array<Record<string, unknown>>;
@@ -97,7 +107,7 @@ export function MilestoneFinancePanel({ projectId }: { projectId: string }) {
     <div className="space-y-4">
       <SectionCard
         title="Milestone profitability"
-        description="Contracted vs awarded vs funded vs clearance vs paid. No payment provider is configured — funding and payouts are ledger/manual."
+        description="Contracted vs awarded vs funded vs clearance vs paid. Issue a Stripe invoice for client payment; developer payouts stay manual (JazzCash/bank)."
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
@@ -213,6 +223,29 @@ export function MilestoneFinancePanel({ projectId }: { projectId: string }) {
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => {
+                          const localMs = local.find((m) => m.id === id);
+                          const project = projects.find(
+                            (p) => p.id === projectId
+                          );
+                          setInvoicePreset({
+                            clientId: project?.clientId,
+                            projectId,
+                            milestoneId: id,
+                            milestoneTitle: String(row.milestoneTitle),
+                            amount: Number(
+                              row.clientPrice ?? localMs?.clientPrice ?? 0
+                            ),
+                            currency: localMs?.currency ?? "USD",
+                          });
+                        }}
+                      >
+                        Invoice milestone
+                      </Button>
                       {funding !== "funded" ? (
                         <Button
                           size="xs"
@@ -247,6 +280,14 @@ export function MilestoneFinancePanel({ projectId }: { projectId: string }) {
           </tbody>
         </table>
       </SectionCard>
+
+      <IssueInvoiceDialog
+        open={invoicePreset != null}
+        onOpenChange={(next) => {
+          if (!next) setInvoicePreset(null);
+        }}
+        preset={invoicePreset ?? undefined}
+      />
     </div>
   );
 }

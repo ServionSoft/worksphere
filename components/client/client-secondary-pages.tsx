@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,6 +12,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
+import { createApiInvoiceCheckout } from "@/lib/api/workspace-api";
+import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate, formatShortDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
 import {
@@ -29,14 +32,24 @@ export function ClientMessagesPage() {
 
 export function ClientBillingPage() {
   const { user } = useRequiredAuth();
-  const { invoices, updateInvoice } = useWorkspaceStore();
+  const searchParams = useSearchParams();
+  const highlightId = searchParams.get("invoiceId");
+  const cancelled = searchParams.get("cancelled");
+  const { invoices, updateInvoice, workspaceId, setWorkspaceId } =
+    useWorkspaceStore();
   const [filter, setFilter] = useState<"all" | "outstanding" | "paid">("all");
+  const [payingId, setPayingId] = useState<string | null>(null);
+  const apiMode = isApiDataSource();
   const clientIds = linkedClientIds(user);
   const mine = invoices.filter((i) => clientIds.includes(i.clientId));
   const outstandingInvoices = mine.filter(
-    (i) => i.status === "sent" || i.status === "overdue" || i.status === "partial"
+    (i) =>
+      i.status === "sent" || i.status === "overdue" || i.status === "partial"
   );
-  const outstanding = outstandingInvoices.reduce((sum, i) => sum + i.amount, 0);
+  const outstanding = outstandingInvoices.reduce(
+    (sum, i) => sum + (i.amountDue ?? Math.max(0, i.amount - (i.amountPaid ?? 0))),
+    0
+  );
   const paidInvoices = mine.filter((i) => i.status === "paid");
   const visible =
     filter === "outstanding"
@@ -45,21 +58,55 @@ export function ClientBillingPage() {
         ? paidInvoices
         : mine;
 
+  async function payNow(invoiceId: string) {
+    if (!apiMode) {
+      updateInvoice(invoiceId, { status: "paid" });
+      toast.success("Payment recorded", {
+        description: "Demo mode — no Stripe charge.",
+      });
+      return;
+    }
+    if (!workspaceId) {
+      toast.error("No workspace selected");
+      return;
+    }
+    setPayingId(invoiceId);
+    try {
+      const session = await createApiInvoiceCheckout(workspaceId, invoiceId);
+      if (!session.url) throw new Error("Checkout URL missing");
+      window.location.href = session.url;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Checkout failed";
+      toast.error("Unable to start Stripe Checkout", { description: message });
+      setPayingId(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Billing"
-        description="Quotations, invoices and payment status. No live payment gateway in demo."
+        description="View invoices and pay remaining balances securely via Stripe Checkout."
+        actions={
+          apiMode ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setWorkspaceId(workspaceId)}
+            >
+              Refresh
+            </Button>
+          ) : null
+        }
       />
+      {cancelled ? (
+        <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          Checkout was cancelled. No payment was recorded.
+        </p>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat
-          label="Outstanding"
-          value={formatCurrency(outstanding)}
-        />
-        <Stat
-          label="Paid invoices"
-          value={String(paidInvoices.length)}
-        />
+        <Stat label="Outstanding" value={formatCurrency(outstanding)} />
+        <Stat label="Paid invoices" value={String(paidInvoices.length)} />
         <Stat label="Total invoices" value={String(mine.length)} />
       </div>
       <div className="flex flex-wrap gap-2">
@@ -87,36 +134,49 @@ export function ClientBillingPage() {
               inv.status === "sent" ||
               inv.status === "overdue" ||
               inv.status === "partial";
+            const due =
+              inv.amountDue ??
+              Math.max(0, inv.amount - (inv.amountPaid ?? 0));
+            const highlighted = highlightId === inv.id;
             return (
               <li
                 key={inv.id}
-                className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                className={`flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                  highlighted ? "bg-primary/5" : ""
+                }`}
               >
                 <div>
                   <p className="text-sm font-medium">
-                    {inv.number} · {inv.projectName}
+                    {inv.number} · {inv.projectName || "Project"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {inv.milestoneTitle} · Issued {formatDate(inv.issuedAt)} · Due{" "}
+                    {inv.milestoneTitle ? `${inv.milestoneTitle} · ` : ""}
+                    Issued {formatDate(inv.issuedAt)} · Due{" "}
                     {formatDate(inv.dueAt)} · {inv.status}
-                    {inv.paidAt ? ` · paid ${formatDate(inv.paidAt)}` : ""}
+                    {inv.amountPaid
+                      ? ` · paid ${formatCurrency(inv.amountPaid, inv.currency)}`
+                      : ""}
+                    {inv.paidAt ? ` · settled ${formatDate(inv.paidAt)}` : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <p className="text-sm font-semibold tabular-nums">
-                    {formatCurrency(inv.amount, inv.currency)}
-                  </p>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold tabular-nums">
+                      {formatCurrency(inv.amount, inv.currency)}
+                    </p>
+                    {canPay ? (
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        Due {formatCurrency(due, inv.currency)}
+                      </p>
+                    ) : null}
+                  </div>
                   {canPay ? (
                     <Button
                       size="sm"
-                      onClick={() => {
-                        updateInvoice(inv.id, { status: "paid" });
-                        toast.success("Payment recorded", {
-                          description: `${inv.number} marked paid (demo).`,
-                        });
-                      }}
+                      disabled={payingId === inv.id}
+                      onClick={() => void payNow(inv.id)}
                     >
-                      Pay
+                      {payingId === inv.id ? "Redirecting…" : "Pay Now"}
                     </Button>
                   ) : null}
                 </div>
