@@ -50,14 +50,51 @@ export function AcceptInvitePage() {
         return;
       }
 
-      // Invite links land with tokens in the URL hash; detectSessionInUrl handles them.
-      const { data, error: sessionErr } = await supabase.auth.getSession();
+      // Prefer existing session (e.g. after /auth/callback exchanged PKCE).
+      let { data, error: sessionErr } = await supabase.auth.getSession();
       if (cancelled) return;
       if (sessionErr) {
         setSessionError(sessionErr.message);
         setReady(true);
         return;
       }
+
+      // Direct invite landings may still carry ?code= (PKCE) — exchange like /auth/callback.
+      if (!data.session) {
+        const code = searchParams.get("code");
+        if (code) {
+          const { data: exchanged, error: exchangeErr } =
+            await supabase.auth.exchangeCodeForSession(code);
+          if (cancelled) return;
+          if (exchangeErr) {
+            setSessionError(exchangeErr.message);
+            setReady(true);
+            return;
+          }
+          data = { session: exchanged.session };
+        }
+      }
+
+      // Hash tokens: detectSessionInUrl can finish after the first getSession.
+      if (!data.session) {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(() => resolve(), 1500);
+          const {
+            data: { subscription },
+          } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (session) {
+              window.clearTimeout(timeout);
+              subscription.unsubscribe();
+              resolve();
+            }
+          });
+          window.setTimeout(() => subscription.unsubscribe(), 1600);
+        });
+        if (cancelled) return;
+        const again = await supabase.auth.getSession();
+        data = again.data;
+      }
+
       if (!data.session) {
         setSessionError(
           "Invite session not found. Open the link from your invitation email, or ask your admin to resend."
@@ -73,7 +110,7 @@ export function AcceptInvitePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [searchParams]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

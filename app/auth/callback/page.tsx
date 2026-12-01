@@ -31,30 +31,49 @@ function AuthCallbackInner() {
         return;
       }
 
-      // Hash tokens / PKCE code are processed by detectSessionInUrl.
-      const { data, error: sessionErr } = await supabase.auth.getSession();
+      let { data, error: sessionErr } = await supabase.auth.getSession();
       if (cancelled) return;
       if (sessionErr) {
         setError(sessionErr.message);
         return;
       }
       if (!data.session) {
-        // Some confirm links land with query params instead of hash.
         const code = searchParams.get("code");
         if (code) {
-          const { error: exchangeErr } =
+          const { data: exchanged, error: exchangeErr } =
             await supabase.auth.exchangeCodeForSession(code);
           if (cancelled) return;
           if (exchangeErr) {
             setError(exchangeErr.message);
             return;
           }
-        } else {
-          setError(
-            "Verification session not found. The link may be expired — request a new email and try again."
-          );
-          return;
+          data = { session: exchanged.session };
         }
+      }
+      // Hash fragments: detectSessionInUrl may resolve after first getSession.
+      if (!data.session) {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(() => resolve(), 1500);
+          const {
+            data: { subscription },
+          } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (session) {
+              window.clearTimeout(timeout);
+              subscription.unsubscribe();
+              resolve();
+            }
+          });
+          window.setTimeout(() => subscription.unsubscribe(), 1600);
+        });
+        if (cancelled) return;
+        const again = await supabase.auth.getSession();
+        data = again.data;
+      }
+      if (!data.session) {
+        setError(
+          "Verification session not found. The link may be expired — request a new email and try again."
+        );
+        return;
       }
 
       router.replace(next);
