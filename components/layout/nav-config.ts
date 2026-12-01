@@ -16,6 +16,7 @@ import {
   Sparkles,
   BarChart3,
   Settings,
+  UserCog,
 } from "lucide-react";
 
 export interface NavItem {
@@ -35,6 +36,7 @@ export const mainNav: NavItem[] = [
   { title: "Approvals", href: "/approvals", icon: BadgeCheck, ready: true },
   { title: "Notifications", href: "/notifications", icon: Bell, ready: true },
   { title: "Team Members", href: "/team", icon: Users, ready: true },
+  { title: "Resource Allocation", href: "/resources", icon: UserCog, ready: true },
   { title: "Clients", href: "/clients", icon: Building2, ready: true },
   { title: "Messages", href: "/messages", icon: MessageSquare, ready: true },
   { title: "Developer Marketplace", href: "/marketplace", icon: Store, ready: true },

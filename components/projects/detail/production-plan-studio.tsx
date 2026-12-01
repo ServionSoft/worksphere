@@ -11,6 +11,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { WorkPackagesPanel } from "@/components/admin/work-packages-panel";
+import { ProjectSprintPanel } from "@/components/projects/detail/project-sprint-panel";
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -469,6 +471,24 @@ export function ProductionPlanStudio({ project }: { project: Project }) {
           </div>
         }
       >
+        {project.onboardingStatus && project.onboardingStatus !== "ready" ? (
+          <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            Onboarding is {project.onboardingStatus.replace(/_/g, " ")}. Complete
+            the Onboarding tab before approving this production plan. Plan edits
+            never mutate the approved contract baseline
+            {project.activeBaselineId ? ` (${project.activeBaselineId.slice(0, 8)}…)` : ""}.
+          </p>
+        ) : project.productionPlanBaselineId || project.activeBaselineId ? (
+          <p className="mb-2 text-xs text-muted-foreground">
+            Linked to contract baseline
+            {project.productionPlanBaselineId
+              ? ` ${project.productionPlanBaselineId.slice(0, 8)}…`
+              : project.activeBaselineId
+                ? ` ${project.activeBaselineId.slice(0, 8)}… (on approve)`
+                : ""}
+            . Internal tasks and allocations stay outside the client contract.
+          </p>
+        ) : null}
         <p className="text-sm text-muted-foreground">
           {suggestedCount
             ? `${suggestedCount} milestone(s) still suggested — review tasks, then approve.`
@@ -804,6 +824,15 @@ export function ProductionPlanStudio({ project }: { project: Project }) {
           </SectionCard>
         )}
       </div>
+
+      <ProjectSprintPanel project={project} milestones={planMilestones} />
+
+      <SectionCard
+        title="Outsource work"
+        description="Package sprint or task subsets for the developer marketplace without cloning tasks."
+      >
+        <WorkPackagesPanel projectIdFilter={project.id} />
+      </SectionCard>
     </div>
   );
 }

@@ -113,6 +113,14 @@ export interface Project {
   productionPlanStatus?: "none" | "draft" | "approved";
   productionPlanVersion?: number;
   productionPlanApprovedAt?: string | null;
+  activeBaselineId?: string | null;
+  onboardingStatus?:
+    | "not_started"
+    | "pending"
+    | "in_progress"
+    | "ready"
+    | "blocked";
+  productionPlanBaselineId?: string | null;
 }
 
 export type TaskClientApprovalStatus =
@@ -137,6 +145,9 @@ export interface Task {
   parentId?: string | null;
   dependsOn: string[];
   milestoneId?: string | null;
+  sprintId?: string | null;
+  /** Internal staffing note — never shown to clients */
+  assignmentNote?: string;
   order: number;
   acceptanceCriteria?: string;
   requiredSkills?: string[];

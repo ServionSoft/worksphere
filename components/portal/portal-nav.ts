@@ -24,6 +24,7 @@ export interface PortalNavItem {
 export const clientNav: PortalNavItem[] = [
   { title: "Dashboard", href: "/client/dashboard", icon: LayoutDashboard },
   { title: "My Projects", href: "/client/projects", icon: FolderKanban },
+  { title: "Proposals", href: "/client/proposals", icon: FileText },
   { title: "Approvals", href: "/client/approvals", icon: BadgeCheck },
   { title: "Documents", href: "/client/documents", icon: FileText },
   { title: "Messages", href: "/client/messages", icon: MessageSquare },

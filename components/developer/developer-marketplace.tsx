@@ -35,7 +35,7 @@ export function DeveloperMarketplacePage() {
   const [query, setQuery] = useState("");
   const [skill, setSkill] = useState("all");
   const [category, setCategory] = useState("all");
-  const [kind, setKind] = useState<"all" | "milestone" | "project">("all");
+  const [kind, setKind] = useState<"all" | "milestone" | "project" | "work_package">("all");
   const [pricing, setPricing] = useState<"all" | "fixed" | "quotation">("all");
   const [sort, setSort] = useState<"newest" | "deadline" | "budget">("newest");
   const [tab, setTab] = useState<MarketTab>("browse");
@@ -87,8 +87,19 @@ export function DeveloperMarketplacePage() {
       )
       .filter((o) => {
         if (kind === "all") return true;
-        const isMs = Boolean(o.isMilestoneOpportunity || o.milestoneId || o.category === "milestone");
-        return kind === "milestone" ? isMs : !isMs;
+        const isWp = Boolean(
+          o.isWorkPackageOpportunity ||
+            o.workPackageId ||
+            o.category === "work_package"
+        );
+        if (kind === "work_package") return isWp;
+        const isMs = Boolean(
+          !isWp &&
+            (o.isMilestoneOpportunity ||
+              o.milestoneId ||
+              o.category === "milestone")
+        );
+        return kind === "milestone" ? isMs : !isMs && !isWp;
       })
       .filter(
         (o) =>
@@ -215,6 +226,7 @@ export function DeveloperMarketplacePage() {
                 onChange={(e) => setKind(e.target.value as typeof kind)}
               >
                 <option value="all">All types</option>
+                <option value="work_package">Work packages</option>
                 <option value="milestone">Milestone work</option>
                 <option value="project">Full project</option>
               </select>

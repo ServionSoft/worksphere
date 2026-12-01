@@ -57,6 +57,20 @@ export function DeveloperAssignmentsPage() {
     [mine, tab]
   );
 
+  const acceptedPackages = useMemo(
+    () =>
+      mine.filter(
+        (a) =>
+          Boolean(a.workPackageId) &&
+          ![
+            "pending_confirmation",
+            "cancelled",
+            "withdrawn",
+          ].includes(a.status)
+      ),
+    [mine]
+  );
+
   const showDirect = tab === "all" || tab === "direct";
   const showMarketplace = tab !== "direct";
 
@@ -64,8 +78,32 @@ export function DeveloperAssignmentsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="My Assignments"
-        description="Direct project tasks and marketplace assignments. Other developers' work stays hidden."
+        description="Direct project tasks, marketplace assignments, and accepted work packages. Other developers' work stays hidden."
       />
+      {acceptedPackages.length > 0 ? (
+        <div className="rounded-xl border border-border bg-card p-4">
+          <h3 className="mb-2 text-sm font-semibold">Accepted packages</h3>
+          <div className="flex flex-col gap-2">
+            {acceptedPackages.map((a) => (
+              <Link
+                key={a.id}
+                href={`/developer/assignments/${a.id}`}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm hover:underline"
+              >
+                <span>
+                  {a.title}
+                  <Badge variant="secondary" className="ml-2">
+                    package
+                  </Badge>
+                </span>
+                <span className="text-muted-foreground capitalize">
+                  {a.status.replaceAll("_", " ")}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <Tabs
         value={tab}
         onValueChange={(v) => typeof v === "string" && setTab(v as typeof tab)}

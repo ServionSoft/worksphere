@@ -164,6 +164,558 @@ export type ChangeOrder = {
   createdAt: string;
 };
 
+export type ScopeVersionStatus =
+  | "draft"
+  | "pending_client_review"
+  | "changes_requested"
+  | "revised_resent"
+  | "approved"
+  | "superseded";
+
+export interface ScopeMilestoneItem {
+  title: string;
+  description: string;
+  deliverables: string[];
+  acceptanceCriteria: string;
+  estimatedDays: number | null;
+  dueDate: string | null;
+  clientPrice: number;
+  currency: string;
+  sortOrder: number;
+  developerBudget?: number;
+  requiredSkills?: string[];
+  risks?: string[];
+}
+
+export interface ScopeVersion {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  versionNumber: number;
+  status: ScopeVersionStatus;
+  title: string;
+  rawRequirements: string;
+  objectives: string;
+  structuredScope: string;
+  deliverables: string[];
+  paymentTerms: string;
+  timelineSummary: string;
+  currency: string;
+  totalClientPrice: number;
+  milestones: ScopeMilestoneItem[];
+  pricingSummary: Record<string, unknown>;
+  createdByProfileId: string | null;
+  sentAt: string | null;
+  sentByProfileId: string | null;
+  supersedesVersionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  approval?: {
+    id: string;
+    decision: string;
+    approverProfileId: string;
+    comment: string;
+    decidedAt: string;
+  } | null;
+  revisionRequests?: {
+    id: string;
+    comment: string;
+    sectionRefs: unknown[];
+    status: string;
+    requestedByProfileId: string;
+    createdAt: string;
+  }[];
+}
+
+export function listApiScopeVersions(workspaceId: string, projectId: string) {
+  return apiFetch<ScopeVersion[]>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/scope-versions`,
+    { workspaceId }
+  );
+}
+
+export function getApiScopeVersion(workspaceId: string, versionId: string) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}`,
+    { workspaceId }
+  );
+}
+
+export function createApiScopeVersion(
+  workspaceId: string,
+  projectId: string,
+  body: Partial<{
+    title: string;
+    objectives: string;
+    structuredScope: string;
+    deliverables: string[];
+    paymentTerms: string;
+    timelineSummary: string;
+    milestones: ScopeMilestoneItem[];
+  }> = {}
+) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/scope-versions`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function patchApiScopeVersion(
+  workspaceId: string,
+  versionId: string,
+  body: Partial<{
+    title: string;
+    objectives: string;
+    structuredScope: string;
+    deliverables: string[];
+    paymentTerms: string;
+    timelineSummary: string;
+    currency: string;
+    milestones: ScopeMilestoneItem[];
+  }>
+) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}`,
+    {
+      method: "PATCH",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function sendApiScopeVersion(workspaceId: string, versionId: string) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}/send`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function reviseApiScopeVersion(workspaceId: string, versionId: string) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}/revise`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function requestApiScopeChanges(
+  workspaceId: string,
+  versionId: string,
+  comment: string,
+  sectionRefs?: unknown[]
+) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}/request-changes`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ comment, sectionRefs }),
+    }
+  );
+}
+
+export function approveApiScopeVersion(
+  workspaceId: string,
+  versionId: string,
+  comment?: string
+) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}/approve`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ comment }),
+    }
+  );
+}
+
+export function syncApiScopeMilestones(workspaceId: string, versionId: string) {
+  return apiFetch<ScopeVersion>(
+    `/api/workspaces/${workspaceId}/scope-versions/${versionId}/sync-milestones`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export interface ContractBaseline {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  scopeVersionId: string;
+  baselineNumber: number;
+  snapshot: Record<string, unknown>;
+  totalClientPrice: number;
+  currency: string;
+  approvedByProfileId: string;
+  approvedAt: string;
+  scopeApprovalId: string | null;
+  changeOrderId: string | null;
+  createdAt: string;
+}
+
+export interface ProjectOnboarding {
+  projectId: string;
+  status: string;
+  checklist: {
+    baselineLinked: boolean;
+    pmAssigned: boolean;
+    budgetSynced: boolean;
+    timelineConfirmed: boolean;
+    kickoffNoted: boolean;
+  };
+  readyAt: string | null;
+  activeBaselineId: string | null;
+  productionPlanBaselineId: string | null;
+  productionReady: boolean;
+  missingSteps: string[];
+}
+
+export function getApiProjectBaseline(workspaceId: string, projectId: string) {
+  return apiFetch<ContractBaseline>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/baseline`,
+    { workspaceId }
+  );
+}
+
+export function listApiProjectBaselines(workspaceId: string, projectId: string) {
+  return apiFetch<ContractBaseline[]>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/baselines`,
+    { workspaceId }
+  );
+}
+
+export function getApiProjectOnboarding(workspaceId: string, projectId: string) {
+  return apiFetch<ProjectOnboarding>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/onboarding`,
+    { workspaceId }
+  );
+}
+
+export function patchApiProjectOnboarding(
+  workspaceId: string,
+  projectId: string,
+  body: {
+    checklist?: Partial<ProjectOnboarding["checklist"]>;
+    markReady?: boolean;
+  }
+) {
+  return apiFetch<ProjectOnboarding>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/onboarding`,
+    {
+      method: "PATCH",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export interface Sprint {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  milestoneId: string;
+  productionPlanBaselineId: string;
+  name: string;
+  description: string;
+  sprintNumber: number;
+  startDate: string | null;
+  endDate: string | null;
+  status: "planned" | "active" | "completed" | "cancelled" | string;
+  planStatus: "suggested" | "approved" | "archived" | string;
+  progress: number;
+  source: string;
+  adminEdited: boolean;
+  taskCount: number;
+  doneTaskCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function listApiProjectSprints(workspaceId: string, projectId: string) {
+  return apiFetch<Sprint[]>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/sprints`,
+    { workspaceId }
+  );
+}
+
+export function createApiSprint(
+  workspaceId: string,
+  projectId: string,
+  body: {
+    milestoneId: string;
+    name: string;
+    description?: string;
+    sprintNumber?: number;
+    startDate?: string | null;
+    endDate?: string | null;
+    status?: string;
+  }
+) {
+  return apiFetch<Sprint>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/sprints`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function patchApiSprint(
+  workspaceId: string,
+  sprintId: string,
+  body: Partial<{
+    milestoneId: string;
+    name: string;
+    description: string;
+    sprintNumber: number;
+    startDate: string | null;
+    endDate: string | null;
+    status: string;
+    planStatus: string;
+  }>
+) {
+  return apiFetch<Sprint>(
+    `/api/workspaces/${workspaceId}/sprints/${sprintId}`,
+    {
+      method: "PATCH",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function deleteApiSprint(workspaceId: string, sprintId: string) {
+  return apiFetch<{ id: string; deleted: boolean }>(
+    `/api/workspaces/${workspaceId}/sprints/${sprintId}`,
+    { method: "DELETE", workspaceId }
+  );
+}
+
+export function reorderApiSprints(
+  workspaceId: string,
+  projectId: string,
+  orderedIds: string[]
+) {
+  return apiFetch<Sprint[]>(
+    `/api/workspaces/${workspaceId}/sprints/reorder`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ projectId, orderedIds }),
+    }
+  );
+}
+
+export function moveApiTaskSprint(
+  workspaceId: string,
+  taskId: string,
+  sprintId: string | null
+) {
+  return apiFetch<Task>(
+    `/api/workspaces/${workspaceId}/tasks/${taskId}/move-sprint`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ sprintId }),
+    }
+  );
+}
+
+export function generateApiSprints(
+  workspaceId: string,
+  projectId: string,
+  opts?: { mode?: "append" | "replace_suggested"; persist?: boolean }
+) {
+  return apiFetch<{ sprints: Sprint[]; message: string }>(
+    `/api/workspaces/${workspaceId}/production-plan/generate-sprints`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({
+        projectId,
+        mode: opts?.mode ?? "append",
+        persist: opts?.persist ?? true,
+      }),
+    }
+  );
+}
+
+export function approveApiSprints(
+  workspaceId: string,
+  projectId: string,
+  sprintIds?: string[]
+) {
+  return apiFetch<Sprint[]>(
+    `/api/workspaces/${workspaceId}/production-plan/approve-sprints`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ projectId, sprintIds }),
+    }
+  );
+}
+
+export interface ResourceDeveloperWorkload {
+  openTasks: number;
+  estimatedHours: number;
+  upcomingDeadlines: number;
+  overloaded: boolean;
+  softLimits: { openTasks: number; estimatedHours: number };
+}
+
+export interface ResourceBoardDeveloper {
+  developerProfileId: string;
+  profileId: string;
+  name: string;
+  email: string;
+  title: string;
+  skills: string[];
+  availability: string;
+  experienceYears: number;
+  status: string;
+  workload: ResourceDeveloperWorkload;
+  assignments: Array<{
+    taskId: string;
+    title: string;
+    status: string;
+    dueDate: string | null;
+    estimatedHours: number | null;
+    requiredSkills: string[];
+    projectId: string;
+    projectName: string;
+    milestoneId: string | null;
+    sprintId: string | null;
+    sprintName: string | null;
+    sprintNumber: number | null;
+    assignmentNote: string;
+  }>;
+}
+
+export interface ResourceBoard {
+  workspaceId: string;
+  projectId: string | null;
+  sprintId: string | null;
+  developers: ResourceBoardDeveloper[];
+  unassignedTasks: Array<{
+    taskId: string;
+    title: string;
+    status: string;
+    dueDate: string | null;
+    estimatedHours: number | null;
+    requiredSkills: string[];
+    milestoneId: string | null;
+    milestoneTitle: string | null;
+    sprintId: string | null;
+    sprintName: string | null;
+  }>;
+  overloadedCount: number;
+}
+
+export interface AssigneeSuggestion {
+  profileId: string;
+  developerProfileId: string;
+  name: string;
+  skills: string[];
+  availability: string;
+  matchedSkills: string[];
+  score: number;
+  workload: ResourceDeveloperWorkload;
+  reasons: string[];
+  advisory: boolean;
+}
+
+export function getApiResourceBoard(
+  workspaceId: string,
+  opts?: {
+    projectId?: string;
+    sprintId?: string;
+    skill?: string;
+    availability?: string;
+  }
+) {
+  const params = new URLSearchParams();
+  if (opts?.projectId) params.set("projectId", opts.projectId);
+  if (opts?.sprintId) params.set("sprintId", opts.sprintId);
+  if (opts?.skill) params.set("skill", opts.skill);
+  if (opts?.availability) params.set("availability", opts.availability);
+  const q = params.toString();
+  const path = opts?.projectId
+    ? `/api/workspaces/${workspaceId}/projects/${opts.projectId}/resource-board${q ? `?${q}` : ""}`
+    : `/api/workspaces/${workspaceId}/resource-board${q ? `?${q}` : ""}`;
+  return apiFetch<ResourceBoard>(path, { workspaceId });
+}
+
+export function getApiAssigneeSuggestions(
+  workspaceId: string,
+  taskId: string,
+  limit = 5
+) {
+  return apiFetch<{
+    taskId: string;
+    requiredSkills: string[];
+    suggestions: AssigneeSuggestion[];
+    message: string;
+  }>(
+    `/api/workspaces/${workspaceId}/tasks/${taskId}/assignee-suggestions?limit=${limit}`,
+    { workspaceId }
+  );
+}
+
+export function assignApiTask(
+  workspaceId: string,
+  taskId: string,
+  body: {
+    assigneeProfileId: string;
+    note?: string;
+    resolveConflict?: "override" | "release_marketplace";
+  }
+) {
+  return apiFetch<Task>(
+    `/api/workspaces/${workspaceId}/tasks/${taskId}/assign`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function unassignApiTask(
+  workspaceId: string,
+  taskId: string,
+  note?: string
+) {
+  return apiFetch<Task>(
+    `/api/workspaces/${workspaceId}/tasks/${taskId}/unassign`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ note }),
+    }
+  );
+}
+
+export function getApiAssignmentHistory(workspaceId: string, taskId: string) {
+  return apiFetch<
+    Array<{
+      id: string;
+      taskId: string;
+      eventType: string;
+      fromName: string | null;
+      toName: string | null;
+      actorName: string;
+      note: string;
+      createdAt: string;
+    }>
+  >(`/api/workspaces/${workspaceId}/tasks/${taskId}/assignment-history`, {
+    workspaceId,
+  });
+}
+
 export function listApiChangeOrders(workspaceId: string) {
   return apiFetch<ChangeOrder[]>(
     `/api/workspaces/${workspaceId}/change-orders`,
@@ -362,6 +914,7 @@ export function createApiTask(workspaceId: string, task: Task) {
       assigneeProfileId: task.assigneeId || undefined,
       parentId: task.parentId,
       milestoneId: task.milestoneId,
+      sprintId: task.sprintId,
       sortOrder: task.order,
       requiresClientApproval: task.requiresClientApproval,
       dependsOn: task.dependsOn,
@@ -392,6 +945,7 @@ export function patchApiTask(
       assigneeProfileId: patch.assigneeId,
       parentId: patch.parentId,
       milestoneId: patch.milestoneId,
+      sprintId: patch.sprintId,
       sortOrder: patch.order,
       requiresClientApproval: patch.requiresClientApproval,
       dependsOn: patch.dependsOn,
@@ -1795,4 +2349,121 @@ export function updateApiQuotationStatus(
   extra?: { rejectionReason?: string; adminNotes?: string }
 ) {
   return patchApiQuotation(workspaceId, id, { status, ...extra });
+}
+
+export function fetchApiWorkPackages(
+  workspaceId: string,
+  filters?: { projectId?: string; status?: string }
+) {
+  const qs = new URLSearchParams();
+  if (filters?.projectId) qs.set("projectId", filters.projectId);
+  if (filters?.status) qs.set("status", filters.status);
+  const q = qs.toString();
+  return apiFetch<import("@/lib/work-package-types").MarketplaceWorkPackage[]>(
+    `/api/workspaces/${workspaceId}/work-packages${q ? `?${q}` : ""}`,
+    { workspaceId }
+  );
+}
+
+export function fetchApiWorkPackage(workspaceId: string, packageId: string) {
+  return apiFetch<import("@/lib/work-package-types").MarketplaceWorkPackage>(
+    `/api/workspaces/${workspaceId}/work-packages/${packageId}`,
+    { workspaceId }
+  );
+}
+
+export function createApiWorkPackage(
+  workspaceId: string,
+  body: {
+    projectId: string;
+    milestoneId: string;
+    sprintId?: string | null;
+    packageType: "sprint" | "sprint_tasks" | "milestone_tasks";
+    title: string;
+    description?: string;
+    scopeText?: string;
+    deliverables?: string[];
+    acceptanceCriteria?: string;
+    requiredSkills?: string[];
+    estimatedHours?: number | null;
+    estimatedDays?: number | null;
+    deadline?: string | null;
+    developerBudget?: number;
+    currency?: string;
+    taskIds: string[];
+  }
+) {
+  return apiFetch<import("@/lib/work-package-types").MarketplaceWorkPackage>(
+    `/api/workspaces/${workspaceId}/work-packages`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function patchApiWorkPackage(
+  workspaceId: string,
+  packageId: string,
+  body: Record<string, unknown>
+) {
+  return apiFetch<import("@/lib/work-package-types").MarketplaceWorkPackage>(
+    `/api/workspaces/${workspaceId}/work-packages/${packageId}`,
+    {
+      method: "PATCH",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function fetchApiWorkPackagePublishPreview(
+  workspaceId: string,
+  packageId: string
+) {
+  return apiFetch<import("@/lib/work-package-types").WorkPackagePublishPreview>(
+    `/api/workspaces/${workspaceId}/work-packages/${packageId}/publish-preview`,
+    { workspaceId }
+  );
+}
+
+export function transitionApiWorkPackage(
+  workspaceId: string,
+  packageId: string,
+  body: {
+    action:
+      | "submit_for_review"
+      | "publish"
+      | "close"
+      | "cancel"
+      | "release_internal"
+      | "complete";
+    reason?: string;
+    releaseInternalAssignments?: boolean;
+  }
+) {
+  return apiFetch<import("@/lib/work-package-types").MarketplaceWorkPackage>(
+    `/api/workspaces/${workspaceId}/work-packages/${packageId}/transitions`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function awardApiWorkPackage(
+  workspaceId: string,
+  packageId: string,
+  quotationId: string
+) {
+  return apiFetch<unknown>(
+    `/api/workspaces/${workspaceId}/work-packages/${packageId}/award`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ quotationId }),
+    }
+  );
 }

@@ -123,7 +123,9 @@ export interface MarketplaceOpportunity {
   projectId?: string;
   projectName?: string;
   milestoneId?: string;
+  workPackageId?: string;
   isMilestoneOpportunity?: boolean;
+  isWorkPackageOpportunity?: boolean;
   publishedBy: string;
   publishedAt: string;
   attachments: string[];
@@ -198,6 +200,7 @@ export interface DeveloperAssignment {
   projectId?: string;
   projectName?: string;
   milestoneId?: string;
+  workPackageId?: string;
   budget: number;
   currency: string;
   startDate: string;

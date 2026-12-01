@@ -21,6 +21,9 @@ import { ProjectTaskTable } from "@/components/projects/detail/project-task-tabl
 import { ProjectGantt } from "@/components/projects/detail/project-gantt";
 import { ProjectMilestones } from "@/components/projects/detail/project-milestones";
 import { ProjectScopeTab } from "@/components/projects/detail/project-scope-tab";
+import { ProjectProposalStudio } from "@/components/projects/detail/project-proposal-studio";
+import { ProjectOnboardingPanel } from "@/components/projects/detail/project-onboarding-panel";
+import { ProjectResourceBoard } from "@/components/projects/detail/project-resource-board";
 import { ProductionPlanStudio } from "@/components/projects/detail/production-plan-studio";
 import { ProjectDocuments } from "@/components/projects/detail/project-documents";
 import { ProjectApprovals } from "@/components/projects/detail/project-approvals";
@@ -62,6 +65,10 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     const allowed = new Set([
       "overview",
       "scope",
+      "proposal",
+      "onboarding",
+      "production-plan",
+      "resources",
       "board",
       "tasks",
       "timeline",
@@ -227,7 +234,10 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         <TabsList variant="line" className="w-full justify-start overflow-x-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="scope">Scope</TabsTrigger>
+          <TabsTrigger value="proposal">Proposal</TabsTrigger>
+          <TabsTrigger value="onboarding">Onboarding</TabsTrigger>
           <TabsTrigger value="production-plan">Production Plan</TabsTrigger>
+          <TabsTrigger value="resources">Resources</TabsTrigger>
           <TabsTrigger value="board">Board</TabsTrigger>
           <TabsTrigger value="tasks">Tasks</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
@@ -248,8 +258,17 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         <TabsContent value="scope" className="mt-4">
           <ProjectScopeTab project={project} />
         </TabsContent>
+        <TabsContent value="proposal" className="mt-4">
+          <ProjectProposalStudio project={project} />
+        </TabsContent>
+        <TabsContent value="onboarding" className="mt-4">
+          <ProjectOnboardingPanel project={project} />
+        </TabsContent>
         <TabsContent value="production-plan" className="mt-4">
           <ProductionPlanStudio project={project} />
+        </TabsContent>
+        <TabsContent value="resources" className="mt-4">
+          <ProjectResourceBoard project={project} />
         </TabsContent>
         <TabsContent value="board" className="mt-4">
           <ProjectKanban projectId={project.id} />

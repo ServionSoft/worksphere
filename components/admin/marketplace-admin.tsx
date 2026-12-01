@@ -43,6 +43,7 @@ import type {
   Quotation,
 } from "@/lib/portal-types";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+import { WorkPackagesPanel } from "@/components/admin/work-packages-panel";
 
 type OppForm = {
   title: string;
@@ -341,6 +342,7 @@ export function MarketplaceAdmin() {
       >
         <TabsList>
           <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
+          <TabsTrigger value="work-packages">Work packages</TabsTrigger>
           <TabsTrigger value="quotations">
             Bids
             {actionableBids.length > 0 ? (
@@ -363,6 +365,10 @@ export function MarketplaceAdmin() {
             ) : null}
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="work-packages" className="mt-4">
+          <WorkPackagesPanel />
+        </TabsContent>
 
         <TabsContent value="opportunities" className="mt-4">
           <div className="flex flex-col gap-3">
