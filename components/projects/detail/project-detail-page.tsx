@@ -44,6 +44,34 @@ interface ProjectDetailPageProps {
   projectId: string;
 }
 
+/**
+ * Canonical admin project-detail tabs in agency lifecycle order.
+ * Values are stable deep-link keys (`?tab=`). Labels are display-only.
+ */
+export const PROJECT_DETAIL_TABS = [
+  { value: "overview", label: "Overview" },
+  { value: "scope", label: "Scope" },
+  { value: "proposal", label: "Proposal" },
+  { value: "documents", label: "Documents" },
+  { value: "approvals", label: "Approvals" },
+  { value: "onboarding", label: "Onboarding" },
+  { value: "production-plan", label: "Production Plan" },
+  { value: "milestones", label: "Milestones" },
+  { value: "resources", label: "Resources" },
+  { value: "timeline", label: "Timeline" },
+  { value: "board", label: "Board" },
+  { value: "tasks", label: "Tasks" },
+  { value: "finance", label: "Finance" },
+  { value: "activity", label: "Activity" },
+] as const;
+
+export type ProjectDetailTabValue =
+  (typeof PROJECT_DETAIL_TABS)[number]["value"];
+
+const PROJECT_DETAIL_TAB_VALUES = new Set<string>(
+  PROJECT_DETAIL_TABS.map((t) => t.value)
+);
+
 export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   const { user } = useRequiredAuth();
   const searchParams = useSearchParams();
@@ -62,23 +90,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   const [mountedTab, setMountedTab] = useState(tab);
 
   useEffect(() => {
-    const allowed = new Set([
-      "overview",
-      "scope",
-      "proposal",
-      "onboarding",
-      "production-plan",
-      "resources",
-      "board",
-      "tasks",
-      "timeline",
-      "milestones",
-      "finance",
-      "documents",
-      "approvals",
-      "activity",
-    ]);
-    if (tabFromQuery && allowed.has(tabFromQuery)) {
+    if (tabFromQuery && PROJECT_DETAIL_TAB_VALUES.has(tabFromQuery)) {
       setMountedTab(tabFromQuery);
       setTab(tabFromQuery);
     }
@@ -231,21 +243,19 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           }
         }}
       >
-        <TabsList variant="line" className="w-full justify-start overflow-x-auto">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="scope">Scope</TabsTrigger>
-          <TabsTrigger value="proposal">Proposal</TabsTrigger>
-          <TabsTrigger value="onboarding">Onboarding</TabsTrigger>
-          <TabsTrigger value="production-plan">Production Plan</TabsTrigger>
-          <TabsTrigger value="resources">Resources</TabsTrigger>
-          <TabsTrigger value="board">Board</TabsTrigger>
-          <TabsTrigger value="tasks">Tasks</TabsTrigger>
-          <TabsTrigger value="timeline">Timeline</TabsTrigger>
-          <TabsTrigger value="milestones">Milestones</TabsTrigger>
-          <TabsTrigger value="finance">Finance</TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
-          <TabsTrigger value="approvals">Approvals</TabsTrigger>
-          <TabsTrigger value="activity">Activity</TabsTrigger>
+        <TabsList
+          variant="line"
+          className="w-full justify-start overflow-x-auto scroll-smooth [-ms-overflow-style:none] [scrollbar-width:thin]"
+        >
+          {PROJECT_DETAIL_TABS.map((item) => (
+            <TabsTrigger
+              key={item.value}
+              value={item.value}
+              className="shrink-0 flex-none px-2.5"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
         <TabsContent value="overview" className="mt-4">
@@ -261,14 +271,26 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         <TabsContent value="proposal" className="mt-4">
           <ProjectProposalStudio project={project} />
         </TabsContent>
+        <TabsContent value="documents" className="mt-4">
+          <ProjectDocuments projectId={project.id} />
+        </TabsContent>
+        <TabsContent value="approvals" className="mt-4">
+          <ProjectApprovals projectId={project.id} />
+        </TabsContent>
         <TabsContent value="onboarding" className="mt-4">
           <ProjectOnboardingPanel project={project} />
         </TabsContent>
         <TabsContent value="production-plan" className="mt-4">
           <ProductionPlanStudio project={project} />
         </TabsContent>
+        <TabsContent value="milestones" className="mt-4">
+          <ProjectMilestones projectId={project.id} />
+        </TabsContent>
         <TabsContent value="resources" className="mt-4">
           <ProjectResourceBoard project={project} />
+        </TabsContent>
+        <TabsContent value="timeline" className="mt-4">
+          <ProjectGantt project={project} tasks={projectTasks} interactive />
         </TabsContent>
         <TabsContent value="board" className="mt-4">
           <ProjectKanban projectId={project.id} />
@@ -276,20 +298,8 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         <TabsContent value="tasks" className="mt-4">
           <ProjectTaskTable project={project} />
         </TabsContent>
-        <TabsContent value="timeline" className="mt-4">
-          <ProjectGantt project={project} tasks={projectTasks} interactive />
-        </TabsContent>
-        <TabsContent value="milestones" className="mt-4">
-          <ProjectMilestones projectId={project.id} />
-        </TabsContent>
         <TabsContent value="finance" className="mt-4">
           <MilestoneFinancePanel projectId={project.id} />
-        </TabsContent>
-        <TabsContent value="documents" className="mt-4">
-          <ProjectDocuments projectId={project.id} />
-        </TabsContent>
-        <TabsContent value="approvals" className="mt-4">
-          <ProjectApprovals projectId={project.id} />
         </TabsContent>
         <TabsContent value="activity" className="mt-4">
           <ProjectActivity projectId={project.id} />
