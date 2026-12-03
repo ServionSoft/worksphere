@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { Mail, Pencil, Plus, Search } from "lucide-react";
+import { Mail, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
@@ -62,14 +62,23 @@ const emptyForm: ClientForm = {
 };
 
 export function ClientsManagement() {
-  const { clients, projects, workspace, addClient, updateClient, inviteClient } =
-    useWorkspaceStore();
+  const {
+    clients,
+    projects,
+    workspace,
+    addClient,
+    updateClient,
+    removeClient,
+    inviteClient,
+  } = useWorkspaceStore();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ClientForm>(emptyForm);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [invitingId, setInvitingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -114,7 +123,7 @@ export function ClientsManagement() {
     setOpen(true);
   }
 
-  function save() {
+  async function save() {
     if (!form.name.trim()) {
       toast.error("Client name is required");
       return;
@@ -122,6 +131,21 @@ export function ClientsManagement() {
     if (form.inviteToPortal && !form.email.trim()) {
       toast.error("Email is required to invite to Client Portal");
       return;
+    }
+    const email = form.email.trim().toLowerCase();
+    if (email) {
+      const duplicate = clients.find(
+        (c) =>
+          c.id !== editingId &&
+          ((c.email && c.email.trim().toLowerCase() === email) ||
+            (c.inviteEmail && c.inviteEmail.trim().toLowerCase() === email))
+      );
+      if (duplicate) {
+        toast.error(
+          `A client with this email already exists (${duplicate.name}).`
+        );
+        return;
+      }
     }
     const patch = {
       name: form.name.trim(),
@@ -131,24 +155,62 @@ export function ClientsManagement() {
       phone: form.phone.trim() || undefined,
       status: form.status,
     };
-    if (editingId) {
-      updateClient(editingId, patch);
-      toast.success("Client updated");
-    } else {
-      addClient({
-        id: demoId("c"),
-        workspaceId: workspace.id,
-        ...patch,
-        inviteToPortal: form.inviteToPortal,
-        portalAccessStatus: form.inviteToPortal ? "invited" : "none",
-      });
-      toast.success(
-        form.inviteToPortal
-          ? "Client created — portal invite sent"
-          : "Client added"
-      );
+    setSaving(true);
+    try {
+      if (editingId) {
+        await updateClient(editingId, patch);
+        toast.success("Client updated");
+      } else {
+        await addClient({
+          id: demoId("c"),
+          workspaceId: workspace.id,
+          ...patch,
+          inviteToPortal: form.inviteToPortal,
+          portalAccessStatus: form.inviteToPortal ? "invited" : "none",
+        });
+        toast.success(
+          form.inviteToPortal
+            ? "Client created — portal invite sent"
+            : "Client added"
+        );
+      }
+      setOpen(false);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Save failed";
+      toast.error(message);
+    } finally {
+      setSaving(false);
     }
-    setOpen(false);
+  }
+
+  async function handleDelete(client: Client) {
+    const linked = projectsByClient.get(client.id) ?? [];
+    const confirmMsg =
+      linked.length > 0
+        ? `Delete client "${client.name}"? They have ${linked.length} linked project(s). The client will be removed from the directory (soft delete). Projects stay linked in the database.`
+        : `Delete client "${client.name}"? This removes them from the directory.`;
+    if (!window.confirm(confirmMsg)) return;
+    setDeletingId(client.id);
+    try {
+      await removeClient(client.id);
+      toast.success("Client deleted");
+      if (expandedId === client.id) setExpandedId(null);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Delete failed";
+      toast.error(message);
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   async function handleInvite(client: Client) {
@@ -284,7 +346,7 @@ export function ClientsManagement() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          disabled={invitingId === client.id}
+                          disabled={invitingId === client.id || deletingId === client.id}
                           title={
                             portal === "none" ? "Invite to portal" : "Resend invite"
                           }
@@ -295,9 +357,19 @@ export function ClientsManagement() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={deletingId === client.id}
                           onClick={() => openEdit(client)}
                         >
                           <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={deletingId === client.id}
+                          title="Delete client"
+                          onClick={() => void handleDelete(client)}
+                        >
+                          <Trash2 className="size-3.5 text-destructive" />
                         </Button>
                       </div>
                     </TableCell>
@@ -418,10 +490,16 @@ export function ClientsManagement() {
             ) : null}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => setOpen(false)}
+            >
               Cancel
             </Button>
-            <Button onClick={save}>Save</Button>
+            <Button disabled={saving} onClick={() => void save()}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -815,6 +815,16 @@ export function patchApiClient(
   });
 }
 
+export function deleteApiClient(workspaceId: string, clientId: string) {
+  return apiFetch<{ id: string; deleted: boolean }>(
+    `/api/workspaces/${workspaceId}/clients/${clientId}`,
+    {
+      method: "DELETE",
+      workspaceId,
+    }
+  );
+}
+
 export function createApiProject(workspaceId: string, project: Project) {
   return apiFetch<Project>(`/api/workspaces/${workspaceId}/projects`, {
     method: "POST",

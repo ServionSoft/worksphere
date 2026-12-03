@@ -21,6 +21,7 @@ import {
   clientReviewApiWork,
   confirmApiAssignment,
   createApiClient,
+  deleteApiClient,
   inviteApiClient,
   createApiComment,
   createApiDocument,
@@ -302,8 +303,11 @@ interface WorkspaceStoreValue {
   authorizeSubmissionForClient: (submissionId: string, note?: string) => void;
   getProjectTasks: (projectId: string) => Task[];
 
-  addClient: (client: Client & { inviteToPortal?: boolean }) => void;
-  updateClient: (id: string, patch: Partial<Client>) => void;
+  addClient: (
+    client: Client & { inviteToPortal?: boolean }
+  ) => Promise<Client | null>;
+  updateClient: (id: string, patch: Partial<Client>) => Promise<Client | null>;
+  removeClient: (id: string) => Promise<boolean>;
   inviteClient: (clientId: string, email?: string) => Promise<Client | null>;
   addTeamMember: (member: TeamMember) => void;
   updateTeamMember: (id: string, patch: Partial<TeamMember>) => void;
@@ -1754,21 +1758,45 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
     [tasks]
   );
 
-  const addClient = useCallback((client: Client & { inviteToPortal?: boolean }) => {
-    setClients((prev) => [client, ...prev]);
-    runApi(async () => {
+  const addClient = useCallback(
+    async (client: Client & { inviteToPortal?: boolean }) => {
+      if (!isApiDataSource()) {
+        setClients((prev) => [client, ...prev]);
+        return client;
+      }
+      // Wait for API first so duplicate-email conflicts never leave a ghost row.
       const remote = await createApiClient(workspaceIdRef.current, client);
-      setClients((prev) => prev.map((c) => (c.id === client.id ? remote : c)));
+      setClients((prev) => [remote, ...prev]);
       return remote;
-    }, "Create client");
-  }, []);
+    },
+    []
+  );
 
-  const updateClient = useCallback((id: string, patch: Partial<Client>) => {
-    setClients((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
-    runApi(
-      () => patchApiClient(workspaceIdRef.current, id, patch),
-      "Update client"
-    );
+  const updateClient = useCallback(
+    async (id: string, patch: Partial<Client>) => {
+      if (!isApiDataSource()) {
+        setClients((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
+        );
+        return clients.find((c) => c.id === id)
+          ? ({ ...clients.find((c) => c.id === id)!, ...patch } as Client)
+          : null;
+      }
+      const remote = await patchApiClient(workspaceIdRef.current, id, patch);
+      setClients((prev) => prev.map((c) => (c.id === id ? remote : c)));
+      return remote;
+    },
+    [clients]
+  );
+
+  const removeClient = useCallback(async (id: string) => {
+    if (!isApiDataSource()) {
+      setClients((prev) => prev.filter((c) => c.id !== id));
+      return true;
+    }
+    await deleteApiClient(workspaceIdRef.current, id);
+    setClients((prev) => prev.filter((c) => c.id !== id));
+    return true;
   }, []);
 
   const inviteClient = useCallback(async (clientId: string, email?: string) => {
@@ -3359,6 +3387,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       getProjectTasks,
       addClient,
       updateClient,
+      removeClient,
       inviteClient,
       addTeamMember,
       updateTeamMember,
@@ -3491,6 +3520,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       getProjectTasks,
       addClient,
       updateClient,
+      removeClient,
       inviteClient,
       addTeamMember,
       updateTeamMember,
