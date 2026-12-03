@@ -1164,10 +1164,52 @@ export function generateApiMilestones(
   });
 }
 
+export function generateApiProposal(
+  workspaceId: string,
+  projectId: string,
+  opts?: {
+    scopeVersionId?: string;
+    persist?: boolean;
+    mode?: "fill_empty" | "replace_all";
+  }
+) {
+  return apiFetch<{
+    provider: string;
+    model: string;
+    mode: "fill_empty" | "replace_all";
+    package: {
+      title: string;
+      objectives: string;
+      structuredScope: string;
+      deliverables: string[];
+      acceptanceCriteriaSummary: string;
+      paymentTerms: string;
+      timelineSummary: string;
+      milestones: ScopeMilestoneItem[];
+      assumptions: string[];
+      missingInformation: string[];
+      warnings: string[];
+    };
+    pricingSummary: Record<string, unknown>;
+    scopeVersion: ScopeVersion | null;
+    productionPlanTouched: false;
+  }>("/api/ai/proposals/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      workspaceId,
+      projectId,
+      scopeVersionId: opts?.scopeVersionId,
+      persist: opts?.persist !== false,
+      mode: opts?.mode ?? "replace_all",
+    }),
+  });
+}
+
 export function fetchAiStatus() {
   return apiFetch<{
     milestoneGeneration: "available" | "unavailable";
     taskGeneration?: "available" | "unavailable";
+    proposalGeneration?: "available" | "unavailable";
     provider: string | null;
   }>("/api/ai/status");
 }

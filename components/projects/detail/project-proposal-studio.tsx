@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/shared/section-card";
 import {
   createApiScopeVersion,
+  fetchAiStatus,
+  generateApiProposal,
   listApiScopeVersions,
   patchApiScopeVersion,
   reviseApiScopeVersion,
@@ -21,6 +23,22 @@ import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate } from "@/lib/format";
 import type { Project } from "@/lib/types";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((v) => String(v)).filter(Boolean);
+}
+
+function draftHasAdminContent(version: ScopeVersion | null): boolean {
+  if (!version) return false;
+  if (version.structuredScope?.trim()) return true;
+  if (version.paymentTerms?.trim()) return true;
+  if (version.timelineSummary?.trim()) return true;
+  if (version.milestones?.some((m) => m.title?.trim() && m.clientPrice > 0)) {
+    return true;
+  }
+  return false;
+}
 
 const statusLabel: Record<string, string> = {
   draft: "Draft",
@@ -39,6 +57,8 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
 
   const reload = useCallback(async () => {
     if (!apiMode || !workspaceId) return;
@@ -66,6 +86,81 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadAi() {
+      if (!apiMode) return;
+      try {
+        const status = await fetchAiStatus();
+        if (!cancelled) {
+          setAiAvailable(
+            (status.proposalGeneration ?? status.milestoneGeneration) ===
+              "available"
+          );
+        }
+      } catch {
+        if (!cancelled) setAiAvailable(false);
+      }
+    }
+    void loadAi();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiMode]);
+
+  async function generateWithAi(mode: "fill_empty" | "replace_all") {
+    if (!workspaceId) return;
+    setAiBusy(true);
+    try {
+      const result = await generateApiProposal(workspaceId, project.id, {
+        scopeVersionId: active?.status === "draft" ? active.id : undefined,
+        mode,
+        persist: true,
+      });
+      if (result.scopeVersion) {
+        setActive(result.scopeVersion);
+      }
+      const missing = asStringList(result.package?.missingInformation);
+      const warnings = asStringList(result.package?.warnings);
+      if (missing.length || warnings.length) {
+        toast.message("Proposal generated — review flagged items", {
+          description: [...warnings, ...missing].slice(0, 3).join(" · "),
+        });
+      } else {
+        toast.success("AI proposal draft ready for review");
+      }
+      await reload();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "AI proposal generation failed"
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function handleGenerateClick() {
+    if (!workspaceId) return;
+    if (aiAvailable === false) {
+      toast.error(
+        "AI proposal generation is unavailable. Configure OPENAI_API_KEY or fill the proposal manually."
+      );
+      return;
+    }
+    if (active && active.status !== "draft") {
+      toast.error("Create a revision draft before regenerating with AI.");
+      return;
+    }
+    if (draftHasAdminContent(active)) {
+      const replace = window.confirm(
+        "This draft already has Admin edits.\n\nOK = Replace all generated fields with a fresh AI draft (raw client scope stays frozen).\nCancel = Only fill empty fields and preserve your edits."
+      );
+      await generateWithAi(replace ? "replace_all" : "fill_empty");
+      return;
+    }
+    await generateWithAi("replace_all");
+  }
 
   async function createDraft() {
     if (!workspaceId) return;
@@ -196,32 +291,43 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
     <div className="flex flex-col gap-4">
       <SectionCard
         title="Client proposal studio"
-        description="Versioned proposals for client review. Raw client requirements stay frozen on each version. Approval does not activate the production plan (Phase B)."
+        description="Create project → Generate with AI → Review/Edit → Save draft → Send to client. Raw client requirements stay frozen. AI does not touch the Production Plan."
         action={
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={loading || busy} onClick={() => void reload()}>
+            <Button size="sm" variant="outline" disabled={loading || busy || aiBusy} onClick={() => void reload()}>
               Refresh
             </Button>
+            <Button
+              size="sm"
+              disabled={busy || aiBusy || (active != null && active.status !== "draft")}
+              onClick={() => void handleGenerateClick()}
+            >
+              {aiBusy
+                ? "Generating…"
+                : draftHasAdminContent(active)
+                  ? "Regenerate with AI"
+                  : "Generate Proposal with AI"}
+            </Button>
             {!active || active.status === "approved" || active.status === "superseded" ? (
-              <Button size="sm" disabled={busy} onClick={() => void createDraft()}>
+              <Button size="sm" variant="outline" disabled={busy || aiBusy} onClick={() => void createDraft()}>
                 New draft
               </Button>
             ) : null}
             {editable ? (
               <>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => void saveDraft()}>
+                <Button size="sm" variant="outline" disabled={busy || aiBusy} onClick={() => void saveDraft()}>
                   Save draft
                 </Button>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => setPreview((p) => !p)}>
+                <Button size="sm" variant="outline" disabled={busy || aiBusy} onClick={() => setPreview((p) => !p)}>
                   {preview ? "Edit" : "Preview"}
                 </Button>
-                <Button size="sm" disabled={busy || !canSend} onClick={() => void send()}>
+                <Button size="sm" disabled={busy || aiBusy || !canSend} onClick={() => void send()}>
                   Send to client
                 </Button>
               </>
             ) : null}
             {canRevise ? (
-              <Button size="sm" disabled={busy} onClick={() => void revise()}>
+              <Button size="sm" disabled={busy || aiBusy} onClick={() => void revise()}>
                 Create revision
               </Button>
             ) : null}
@@ -234,11 +340,16 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
         {!loading && !active ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              No proposal yet. Create a draft from the project&apos;s raw scope.
+              No proposal yet. Generate with AI from saved project scope, budget, contract type, and dates — or create a blank draft.
             </p>
-            <Button size="sm" disabled={busy} onClick={() => void createDraft()}>
-              Create draft proposal
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy || aiBusy} onClick={() => void handleGenerateClick()}>
+                {aiBusy ? "Generating…" : "Generate Proposal with AI"}
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy || aiBusy} onClick={() => void createDraft()}>
+                Create blank draft
+              </Button>
+            </div>
           </div>
         ) : null}
 
@@ -283,6 +394,8 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
                 readOnly
               />
             </div>
+
+            <AiReviewFlags pricingSummary={active.pricingSummary} />
 
             {preview || !editable ? (
               <ProposalPreview version={active} staff />
@@ -390,7 +503,7 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
                       }
                       placeholder="Deliverables (one per line)"
                     />
-                    <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="grid gap-2 sm:grid-cols-4">
                       <Input
                         type="number"
                         min={0}
@@ -401,6 +514,16 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
                           })
                         }
                         placeholder="Client price"
+                      />
+                      <Input
+                        type="date"
+                        value={m.dueDate ?? ""}
+                        onChange={(e) =>
+                          updateMilestone(index, {
+                            dueDate: e.target.value || null,
+                          })
+                        }
+                        placeholder="Due date"
                       />
                       <Input
                         type="number"
@@ -458,6 +581,56 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
             ))}
           </ul>
         </SectionCard>
+      ) : null}
+    </div>
+  );
+}
+
+function AiReviewFlags({
+  pricingSummary,
+}: {
+  pricingSummary: Record<string, unknown> | undefined;
+}) {
+  if (!pricingSummary) return null;
+  const assumptions = asStringList(pricingSummary.assumptions);
+  const missing = asStringList(pricingSummary.missingInformation);
+  const warnings = asStringList(pricingSummary.warnings);
+  if (!assumptions.length && !missing.length && !warnings.length) return null;
+
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-sm">
+      <p className="font-medium text-amber-950">
+        AI draft — Admin review required (not client-approved terms)
+      </p>
+      {warnings.length ? (
+        <div>
+          <p className="text-xs font-medium text-amber-900">Warnings</p>
+          <ul className="mt-1 list-disc pl-5 text-amber-900/90">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {missing.length ? (
+        <div>
+          <p className="text-xs font-medium text-amber-900">Missing information</p>
+          <ul className="mt-1 list-disc pl-5 text-amber-900/90">
+            {missing.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {assumptions.length ? (
+        <div>
+          <p className="text-xs font-medium text-amber-900">Assumptions</p>
+          <ul className="mt-1 list-disc pl-5 text-amber-900/90">
+            {assumptions.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </div>
   );
