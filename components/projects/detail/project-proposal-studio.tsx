@@ -432,10 +432,12 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium">Payment terms</label>
+                  <label className="text-xs font-medium">
+                    Payment terms (draft schedule — confirm before send)
+                  </label>
                   <Textarea
-                    className="mt-1"
-                    rows={2}
+                    className="mt-1 font-mono text-xs"
+                    rows={10}
                     value={active.paymentTerms}
                     onChange={(e) =>
                       setActive({ ...active, paymentTerms: e.target.value })
@@ -504,53 +506,72 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
                       placeholder="Deliverables (one per line)"
                     />
                     <div className="grid gap-2 sm:grid-cols-4">
-                      <Input
-                        type="number"
-                        min={0}
-                        value={m.clientPrice}
-                        onChange={(e) =>
-                          updateMilestone(index, {
-                            clientPrice: Number(e.target.value) || 0,
-                          })
-                        }
-                        placeholder="Client price"
-                      />
-                      <Input
-                        type="date"
-                        value={m.dueDate ?? ""}
-                        onChange={(e) =>
-                          updateMilestone(index, {
-                            dueDate: e.target.value || null,
-                          })
-                        }
-                        placeholder="Due date"
-                      />
-                      <Input
-                        type="number"
-                        min={0}
-                        value={m.estimatedDays ?? ""}
-                        onChange={(e) =>
-                          updateMilestone(index, {
-                            estimatedDays: e.target.value
-                              ? Number(e.target.value)
-                              : null,
-                          })
-                        }
-                        placeholder="Est. days"
-                      />
-                      <Input
-                        type="number"
-                        min={0}
-                        value={m.developerBudget ?? ""}
-                        onChange={(e) =>
-                          updateMilestone(index, {
-                            developerBudget: e.target.value
-                              ? Number(e.target.value)
-                              : undefined,
-                          })
-                        }
-                        placeholder="Dev budget (internal)"
-                      />
+                      <div>
+                        <label className="text-[11px] text-muted-foreground">
+                          Client price (billed)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={m.clientPrice}
+                          onChange={(e) =>
+                            updateMilestone(index, {
+                              clientPrice: Number(e.target.value) || 0,
+                            })
+                          }
+                          placeholder="Client price"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-muted-foreground">
+                          Due date
+                        </label>
+                        <Input
+                          type="date"
+                          value={m.dueDate ?? ""}
+                          onChange={(e) =>
+                            updateMilestone(index, {
+                              dueDate: e.target.value || null,
+                            })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-muted-foreground">
+                          Duration (estimatedDays)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={m.estimatedDays ?? ""}
+                          onChange={(e) =>
+                            updateMilestone(index, {
+                              estimatedDays: e.target.value
+                                ? Number(e.target.value)
+                                : null,
+                            })
+                          }
+                          placeholder="Days"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-muted-foreground">
+                          Dev budget (internal only)
+                        </label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={m.developerBudget ?? ""}
+                          onChange={(e) =>
+                            updateMilestone(index, {
+                              developerBudget: e.target.value
+                                ? Number(e.target.value)
+                                : undefined,
+                            })
+                          }
+                          placeholder="Internal"
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}
