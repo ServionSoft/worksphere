@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, Check, MessageSquareWarning, Sparkles } from "lucide-react";
+import { Bot, Check, MessageSquareWarning, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { ProposalPreview } from "@/components/projects/detail/project-proposal-studio";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
@@ -22,6 +29,14 @@ import {
   type ScopeVersion,
   type ScopeVersionStatus,
 } from "@/lib/api/workspace-api";
+import {
+  CHANGE_CATEGORIES,
+  buildSectionRefs,
+  canDecideStatus,
+  composeChangeRequestComment,
+  normalizeApprovalComment,
+  validateChangeRequest,
+} from "@/lib/client-proposal-decision";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { useWorkspaceStore } from "@/lib/workspace-store";
@@ -37,28 +52,15 @@ const statusLabel: Record<string, string> = {
 
 const nextStepCopy: Record<string, string> = {
   pending_client_review:
-    "Review the proposal. Approve if it looks right, or request changes with clear feedback.",
+    "Review the proposal below. Use the bar at the bottom to Approve (optional message) or Request changes.",
   revised_resent:
-    "Your agency revised this proposal. Re-review and approve, or request further changes.",
+    "Your agency revised this proposal. Re-review below, then Approve or Request changes from the bottom bar.",
   changes_requested:
     "Feedback sent. Your agency will revise and resend — no action needed until then.",
   approved:
     "Contract baseline is locked. Your agency will continue onboarding and planning.",
   superseded: "This version was replaced by a newer proposal.",
 };
-
-const CHANGE_CATEGORIES: Array<{
-  id: "scope" | "milestones" | "pricing" | "timeline" | "payment" | "other";
-  label: string;
-  hint: string;
-}> = [
-  { id: "scope", label: "Scope / deliverables", hint: "What's missing or wrong" },
-  { id: "milestones", label: "Milestones", hint: "Phases, order, acceptance" },
-  { id: "pricing", label: "Pricing", hint: "Totals or milestone amounts" },
-  { id: "timeline", label: "Timeline", hint: "Dates or duration" },
-  { id: "payment", label: "Payment terms", hint: "Schedule or deposits" },
-  { id: "other", label: "Other", hint: "Anything else" },
-];
 
 type DecisionMode = "approve" | "changes" | null;
 
@@ -178,7 +180,12 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
   const [aiMessages, setAiMessages] = useState<
     Array<{ role: "user" | "assistant"; text: string }>
   >([]);
-  const decisionRef = useRef<HTMLDivElement | null>(null);
+  const aiInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const approveNoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const changeCommentRef = useRef<HTMLTextAreaElement | null>(null);
+  const approveNoteId = useId();
+  const changeCommentId = useId();
+  const aiInputId = useId();
 
   const reload = useCallback(async () => {
     if (!isApiDataSource()) {
@@ -214,24 +221,26 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
     void reload();
   }, [reload]);
 
-  const canDecide =
-    version?.status === "pending_client_review" ||
-    version?.status === "revised_resent";
+  useEffect(() => {
+    if (!aiOpen) return;
+    const t = window.setTimeout(() => {
+      aiInputRef.current?.focus();
+    }, 50);
+    return () => window.clearTimeout(t);
+  }, [aiOpen]);
 
-  const sectionRefs = useMemo(
-    () =>
-      categories.map((c) => ({
-        category: c as
-          | "scope"
-          | "milestones"
-          | "pricing"
-          | "timeline"
-          | "payment"
-          | "other",
-        label: CHANGE_CATEGORIES.find((x) => x.id === c)?.label,
-      })),
-    [categories]
-  );
+  useEffect(() => {
+    if (mode === "approve") {
+      const t = window.setTimeout(() => approveNoteRef.current?.focus(), 40);
+      return () => window.clearTimeout(t);
+    }
+    if (mode === "changes") {
+      const t = window.setTimeout(() => changeCommentRef.current?.focus(), 40);
+      return () => window.clearTimeout(t);
+    }
+  }, [mode]);
+
+  const canDecide = canDecideStatus(version?.status);
 
   function toggleCategory(id: string) {
     setCategories((prev) =>
@@ -239,25 +248,33 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
     );
   }
 
-  function scrollToDecision(next: DecisionMode) {
+  function openDecision(next: DecisionMode) {
     setMode(next);
-    requestAnimationFrame(() => {
-      decisionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+  }
+
+  function closeDecision() {
+    if (busy) return;
+    setMode(null);
   }
 
   async function approve() {
     if (!workspaceId || !version) return;
+    const note = normalizeApprovalComment(approveNote);
     setBusy(true);
     try {
       const next = await approveApiScopeVersion(
         workspaceId,
         version.id,
-        approveNote.trim() || undefined
+        note
       );
       setVersion(next);
       setMode(null);
-      toast.success("Proposal approved");
+      setApproveNote("");
+      toast.success(
+        note
+          ? "Approved — your message was sent to the agency"
+          : "Proposal approved — your agency has been notified"
+      );
       if (next.projectId) {
         const b = await getApiProjectBaseline(workspaceId, next.projectId).catch(
           () => null
@@ -273,31 +290,24 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
 
   async function requestChanges() {
     if (!workspaceId || !version) return;
-    if (!categories.length) {
-      toast.error("Select at least one change category");
-      return;
-    }
-    if (!changeComment.trim()) {
-      toast.error("Add feedback describing the changes you need");
+    const check = validateChangeRequest(categories, changeComment);
+    if (!check.ok) {
+      toast.error(check.error);
       return;
     }
     setBusy(true);
     try {
-      const categoryLabels = categories
-        .map((c) => CHANGE_CATEGORIES.find((x) => x.id === c)?.label || c)
-        .join(", ");
-      const composed = `[Categories: ${categoryLabels}]\n\n${changeComment.trim()}`;
       const next = await requestApiScopeChanges(
         workspaceId,
         version.id,
-        composed,
-        sectionRefs
+        composeChangeRequestComment(categories, changeComment),
+        buildSectionRefs(categories)
       );
       setVersion(next);
       setMode(null);
       setChangeComment("");
       setCategories([]);
-      toast.success("Change request sent to your agency");
+      toast.success("Change request sent — your agency will revise and resend");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Request failed");
     } finally {
@@ -306,7 +316,7 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
   }
 
   async function askAi() {
-    if (!workspaceId || !version || !aiInput.trim()) return;
+    if (!workspaceId || !version || !aiInput.trim() || aiBusy) return;
     const question = aiInput.trim();
     setAiInput("");
     setAiMessages((m) => [...m, { role: "user", text: question }]);
@@ -325,10 +335,14 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
         if (res.suggestedChangeRequest.categories?.length) {
           setCategories(res.suggestedChangeRequest.categories);
         }
-        toast.message("Draft loaded into Request changes — review before sending");
+        toast.message(
+          "Draft loaded into Request changes (bottom bar) — review before sending"
+        );
       }
       if (res.actionsBlocked) {
-        toast.message("AI cannot approve or edit — use the buttons below");
+        toast.message(
+          "AI cannot approve or edit proposals — use Approve or Request changes"
+        );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI request failed");
@@ -341,17 +355,24 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
       ]);
     } finally {
       setAiBusy(false);
+      requestAnimationFrame(() => aiInputRef.current?.focus());
     }
   }
 
   if (!workspaceId && isApiDataSource()) {
     return (
-      <p className="text-sm text-muted-foreground">Connecting to workspace…</p>
+      <p className="text-sm text-muted-foreground" role="status">
+        Connecting to workspace…
+      </p>
     );
   }
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading proposal…</p>;
+    return (
+      <p className="text-sm text-muted-foreground" role="status">
+        Loading proposal…
+      </p>
+    );
   }
   if (!version) {
     return (
@@ -365,9 +386,14 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
   }
 
   const status = version.status as ScopeVersionStatus;
+  const bottomPad = !canDecide
+    ? undefined
+    : mode
+      ? "pb-[min(70vh,32rem)]"
+      : "pb-24";
 
   return (
-    <div className={cn("flex flex-col gap-5", canDecide ? "pb-28" : undefined)}>
+    <div className={cn("flex flex-col gap-5", bottomPad)}>
       <PageHeader
         title={version.title}
         description={`Version ${version.versionNumber}`}
@@ -379,9 +405,11 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => setAiOpen((o) => !o)}
+              aria-expanded={aiOpen}
+              aria-controls="proposal-ai-drawer"
+              onClick={() => setAiOpen(true)}
             >
-              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden />
               Ask AI
             </Button>
             <Button
@@ -396,15 +424,25 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
         }
       />
 
-      <p className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+      <p
+        className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
+        role="status"
+      >
         {nextStepCopy[status] ?? "Review this proposal with your agency."}
       </p>
 
       {version.approval?.decision === "approved" ? (
         <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm dark:border-emerald-900 dark:bg-emerald-950/40">
-          Approved on {formatDate(version.approval.decidedAt)}. An immutable
-          contract baseline was locked. Your agency will complete onboarding before
-          production planning — the production plan was not auto-activated.
+          Approved on {formatDate(version.approval.decidedAt)}.
+          {version.approval.comment ? (
+            <>
+              {" "}
+              Your message: “{version.approval.comment}”.
+            </>
+          ) : null}{" "}
+          An immutable contract baseline was locked. Your agency will complete
+          onboarding before production planning — the production plan was not
+          auto-activated.
         </p>
       ) : null}
 
@@ -455,170 +493,287 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
         <ProposalPreview version={version} />
       </SectionCard>
 
-      {aiOpen ? (
-        <SectionCard
-          title="Ask about this proposal"
-          description="AI can explain scope, pricing and timeline, or draft change-request wording. It cannot approve or edit."
+      <Sheet open={aiOpen} onOpenChange={setAiOpen}>
+        <SheetContent
+          id="proposal-ai-drawer"
+          side="right"
+          className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+          aria-describedby={undefined}
         >
-          <div className="flex flex-col gap-3">
-            <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-sm">
-              {aiMessages.length === 0 ? (
+          <SheetHeader className="shrink-0 border-b border-border px-4 py-4">
+            <SheetTitle>Ask about this proposal</SheetTitle>
+            <SheetDescription>
+              AI can explain scope, pricing and timeline, or draft change-request
+              wording. It cannot approve or edit the proposal.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+            <div
+              className="min-h-0 flex-1 space-y-2 overflow-y-auto rounded-lg border border-border/60 bg-muted/20 p-3 text-sm"
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {aiMessages.length === 0 && !aiBusy ? (
                 <p className="text-muted-foreground">
-                  Try: “Explain the milestones” or “Draft a change request about pricing”.
+                  Try: “Explain the milestones” or “Draft a change request about
+                  pricing”.
                 </p>
-              ) : (
-                aiMessages.map((m, i) => (
-                  <div
-                    key={`${m.role}-${i}`}
-                    className={cn(
-                      "rounded-md px-2.5 py-2",
-                      m.role === "user"
-                        ? "ml-8 bg-background"
-                        : "mr-4 bg-muted/50"
-                    )}
-                  >
-                    <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {m.role === "user" ? "You" : "Assistant"}
-                    </p>
-                    <p className="whitespace-pre-wrap">{m.text}</p>
-                  </div>
-                ))
-              )}
+              ) : null}
+              {aiMessages.map((m, i) => (
+                <div
+                  key={`${m.role}-${i}`}
+                  className={cn(
+                    "rounded-md px-2.5 py-2",
+                    m.role === "user" ? "ml-6 bg-background" : "mr-2 bg-muted/50"
+                  )}
+                >
+                  <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {m.role === "user" ? "You" : "Assistant"}
+                  </p>
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                </div>
+              ))}
+              {aiBusy ? (
+                <div
+                  className="mr-2 rounded-md bg-muted/50 px-2.5 py-2"
+                  role="status"
+                  aria-live="assertive"
+                >
+                  <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Assistant
+                  </p>
+                  <p className="flex items-center gap-2 text-muted-foreground">
+                    <Bot className="h-3.5 w-3.5 animate-pulse" aria-hidden />
+                    Thinking…
+                  </p>
+                </div>
+              ) : null}
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="shrink-0 space-y-2">
+              <label htmlFor={aiInputId} className="sr-only">
+                Ask a question about this proposal
+              </label>
               <Textarea
-                rows={2}
+                id={aiInputId}
+                ref={aiInputRef}
+                rows={3}
                 value={aiInput}
                 onChange={(e) => setAiInput(e.target.value)}
                 placeholder="Ask a question…"
-                className="flex-1"
+                disabled={aiBusy}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void askAi();
+                  }
+                }}
               />
               <Button
+                className="w-full"
                 disabled={aiBusy || !aiInput.trim()}
+                aria-busy={aiBusy}
                 onClick={() => void askAi()}
-                className="sm:self-end"
               >
-                <Bot className="mr-1.5 h-3.5 w-3.5" />
+                <Bot className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 {aiBusy ? "Thinking…" : "Ask"}
               </Button>
             </div>
           </div>
-        </SectionCard>
-      ) : null}
+        </SheetContent>
+      </Sheet>
 
       {canDecide ? (
-        <div ref={decisionRef} id="proposal-decision">
-          <SectionCard title="Your decision">
-            <div className="mb-4 flex flex-wrap gap-2">
-              <Button
-                variant={mode === "approve" ? "default" : "outline"}
-                onClick={() => setMode("approve")}
-              >
-                <Check className="mr-1.5 h-3.5 w-3.5" />
-                Approve
-              </Button>
-              <Button
-                variant={mode === "changes" ? "default" : "outline"}
-                onClick={() => setMode("changes")}
-              >
-                <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" />
-                Request changes
-              </Button>
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 shadow-[0_-8px_30px_rgba(0,0,0,0.06)] backdrop-blur supports-[backdrop-filter]:bg-background/90"
+          role="region"
+          aria-label="Proposal decision"
+        >
+          <div className="mx-auto w-full max-w-5xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{version.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatCurrency(version.totalClientPrice, version.currency)} ·{" "}
+                  {statusLabel[status]}
+                </p>
+              </div>
+              {mode === null ? (
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    aria-expanded={false}
+                    onClick={() => openDecision("changes")}
+                  >
+                    <MessageSquareWarning className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                    Request changes
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    aria-expanded={false}
+                    onClick={() => openDecision("approve")}
+                  >
+                    <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                    Approve
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={closeDecision}
+                  disabled={busy}
+                  aria-label="Close decision panel"
+                >
+                  <X className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                  Close
+                </Button>
+              )}
             </div>
 
             {mode === "approve" ? (
-              <div className="flex max-w-xl flex-col gap-3">
-                <p className="text-sm text-muted-foreground">
-                  Approving locks an immutable contract baseline. Optional note only.
-                </p>
-                <Textarea
-                  rows={3}
-                  value={approveNote}
-                  onChange={(e) => setApproveNote(e.target.value)}
-                  placeholder="Optional approval note"
-                />
-                <Button disabled={busy} onClick={() => void approve()}>
-                  {busy ? "Approving…" : "Confirm approval"}
-                </Button>
+              <div
+                className="max-h-[min(55vh,28rem)] space-y-3 overflow-y-auto border-t border-border/70 px-4 py-4"
+                role="form"
+                aria-label="Approve proposal"
+              >
+                <div>
+                  <p className="text-sm font-medium">Approve this proposal</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    This notifies your agency that you are ready. Approving locks
+                    an immutable contract baseline. Message is optional.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor={approveNoteId} className="text-sm font-medium">
+                    Message to your agency{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </label>
+                  <Textarea
+                    id={approveNoteId}
+                    ref={approveNoteRef}
+                    rows={3}
+                    value={approveNote}
+                    onChange={(e) => setApproveNote(e.target.value)}
+                    placeholder="e.g. Looks good — ready to proceed"
+                    disabled={busy}
+                  />
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    disabled={busy}
+                    onClick={closeDecision}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    className="w-full sm:w-auto"
+                    disabled={busy}
+                    aria-busy={busy}
+                    onClick={() => void approve()}
+                  >
+                    <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                    {busy ? "Approving…" : "Confirm approval"}
+                  </Button>
+                </div>
               </div>
             ) : null}
 
             {mode === "changes" ? (
-              <div className="flex max-w-2xl flex-col gap-4">
-                <p className="text-sm text-muted-foreground">
-                  Select what needs work, then describe the change. This goes back to
-                  your agency — it does not edit the proposal itself.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {CHANGE_CATEGORIES.map((c) => {
-                    const checked = categories.includes(c.id);
-                    return (
-                      <label
-                        key={c.id}
-                        className={cn(
-                          "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm",
-                          checked ? "border-foreground/40 bg-muted/40" : "border-border"
-                        )}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => toggleCategory(c.id)}
-                          className="mt-0.5"
-                        />
-                        <span>
-                          <span className="font-medium">{c.label}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {c.hint}
-                          </span>
-                        </span>
-                      </label>
-                    );
-                  })}
+              <div
+                className="max-h-[min(65vh,34rem)] space-y-4 overflow-y-auto border-t border-border/70 px-4 py-4"
+                role="form"
+                aria-label="Request changes"
+              >
+                <div>
+                  <p className="text-sm font-medium">Request changes</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Select what needs work and describe the change. Your agency
+                    will revise and resend — this does not edit the proposal
+                    itself.
+                  </p>
                 </div>
-                <Textarea
-                  rows={5}
-                  value={changeComment}
-                  onChange={(e) => setChangeComment(e.target.value)}
-                  placeholder="Describe what should change…"
-                />
-                <Button disabled={busy} onClick={() => void requestChanges()}>
-                  {busy ? "Sending…" : "Send change request"}
-                </Button>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">
+                    Categories <span className="text-destructive">*</span>
+                  </legend>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {CHANGE_CATEGORIES.map((c) => {
+                      const checked = categories.includes(c.id);
+                      return (
+                        <label
+                          key={c.id}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm",
+                            checked
+                              ? "border-foreground/40 bg-muted/40"
+                              : "border-border"
+                          )}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleCategory(c.id)}
+                            className="mt-0.5"
+                            aria-label={c.label}
+                          />
+                          <span>
+                            <span className="font-medium">{c.label}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {c.hint}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+                <div className="space-y-1.5">
+                  <label htmlFor={changeCommentId} className="text-sm font-medium">
+                    Feedback <span className="text-destructive">*</span>
+                  </label>
+                  <Textarea
+                    id={changeCommentId}
+                    ref={changeCommentRef}
+                    rows={4}
+                    value={changeComment}
+                    onChange={(e) => setChangeComment(e.target.value)}
+                    placeholder="Describe what should change…"
+                    disabled={busy}
+                    required
+                    aria-required
+                  />
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    disabled={busy}
+                    onClick={closeDecision}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    className="w-full sm:w-auto"
+                    disabled={busy}
+                    aria-busy={busy}
+                    onClick={() => void requestChanges()}
+                  >
+                    <MessageSquareWarning
+                      className="mr-1.5 h-3.5 w-3.5"
+                      aria-hidden
+                    />
+                    {busy ? "Sending…" : "Send change request"}
+                  </Button>
+                </div>
               </div>
             ) : null}
-
-            {!mode ? (
-              <p className="text-sm text-muted-foreground">
-                Choose Approve if everything looks right, or Request changes to send
-                feedback to your agency.
-              </p>
-            ) : null}
-          </SectionCard>
-        </div>
-      ) : null}
-
-      {canDecide ? (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{version.title}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatCurrency(version.totalClientPrice, version.currency)} ·{" "}
-                {statusLabel[status]}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => scrollToDecision("changes")}
-              >
-                Request changes
-              </Button>
-              <Button size="sm" onClick={() => scrollToDecision("approve")}>
-                Approve
-              </Button>
-            </div>
           </div>
         </div>
       ) : null}
