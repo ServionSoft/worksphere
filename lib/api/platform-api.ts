@@ -40,11 +40,33 @@ export function updatePlatformSettings(settings: Record<string, unknown>) {
   });
 }
 
-export function postAiChat(message: string, workspaceId?: string) {
-  return apiFetch<{ reply: string }>("/api/ai/chat", {
+export function postAiChat(
+  message: string,
+  workspaceId?: string,
+  opts?: {
+    scopeVersionId?: string;
+    context?: Record<string, unknown>;
+  }
+) {
+  return apiFetch<{
+    reply: string;
+    model?: string;
+    mode?: "explain" | "suggest_change_request";
+    suggestedChangeRequest?: {
+      categories: string[];
+      comment: string;
+    } | null;
+    actionsBlocked?: boolean;
+    context?: Record<string, unknown>;
+  }>("/api/ai/chat", {
     method: "POST",
     workspaceId: workspaceId ?? null,
-    body: JSON.stringify({ message, workspaceId }),
+    body: JSON.stringify({
+      message,
+      workspaceId,
+      scopeVersionId: opts?.scopeVersionId,
+      context: opts?.context,
+    }),
   });
 }
 

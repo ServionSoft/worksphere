@@ -285,7 +285,8 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
   const canSend = active?.status === "draft";
   const canRevise =
     active?.status === "changes_requested" ||
-    active?.status === "pending_client_review";
+    active?.status === "pending_client_review" ||
+    active?.status === "revised_resent";
 
   return (
     <div className="flex flex-col gap-4">
@@ -676,6 +677,16 @@ export function ProposalPreview({
           {version.structuredScope || "—"}
         </p>
       </div>
+      {version.deliverables?.length ? (
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">Deliverables</p>
+          <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+            {version.deliverables.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div>
         <p className="text-xs font-medium text-muted-foreground">Payment terms</p>
         <p className="mt-1 whitespace-pre-wrap">{version.paymentTerms || "—"}</p>
