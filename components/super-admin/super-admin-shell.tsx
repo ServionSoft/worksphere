@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  ArrowLeftRight,
   LogOut,
   Menu,
   PanelLeft,
   PanelLeftClose,
-  ArrowLeftRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -33,9 +33,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { WorkSphereLogo } from "@/components/layout/logo";
+import { PageFrame } from "@/components/layout/page-frame";
+import { SidebarNav } from "@/components/layout/sidebar-nav";
 import {
   superAdminBreadcrumbs,
-  superAdminNav,
+  superAdminNavGroups,
 } from "@/components/super-admin/super-admin-nav";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useAuth } from "@/lib/auth-store";
@@ -65,7 +67,11 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-[280px] p-0" showCloseButton={false}>
+        <SheetContent
+          side="left"
+          className="w-[var(--shell-sidebar-width)] p-0"
+          showCloseButton={false}
+        >
           <SheetTitle className="sr-only">Super Admin navigation</SheetTitle>
           <SuperAdminSidebar
             collapsed={false}
@@ -78,7 +84,7 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur sm:px-5">
+        <header className="shell-topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur supports-backdrop-filter:bg-background/90 sm:gap-3 sm:px-4">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -97,9 +103,14 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
                   <div key={crumb.href} className="contents">
                     <BreadcrumbItem>
                       {isLast ? (
-                        <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                        <BreadcrumbPage className="text-[13px]">
+                          {crumb.label}
+                        </BreadcrumbPage>
                       ) : (
-                        <BreadcrumbLink render={<Link href={crumb.href} />}>
+                        <BreadcrumbLink
+                          className="text-[13px]"
+                          render={<Link href={crumb.href} />}
+                        >
                           {crumb.label}
                         </BreadcrumbLink>
                       )}
@@ -117,7 +128,7 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
               variant="outline"
               render={<Link href="/" />}
               nativeButton={false}
-              className="hidden sm:inline-flex"
+              className="hidden h-7 sm:inline-flex"
             >
               <ArrowLeftRight data-icon="inline-start" />
               Tenant app
@@ -125,11 +136,11 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button variant="ghost" size="sm" className="gap-2 px-1.5" />
+                  <Button variant="ghost" size="sm" className="h-7 gap-2 px-1.5" />
                 }
               >
-                <Avatar className="size-7">
-                  <AvatarFallback className="text-[10px]">
+                <Avatar className="size-6">
+                  <AvatarFallback className="bg-muted text-[10px]">
                     {initials(user.name)}
                   </AvatarFallback>
                 </Avatar>
@@ -145,9 +156,7 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  render={<Link href="/settings" />}
-                >
+                <DropdownMenuItem render={<Link href="/settings" />}>
                   Workspace settings
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => logout()}>
@@ -159,7 +168,9 @@ export function SuperAdminShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">{children}</main>
+        <main className="flex-1 overflow-y-auto">
+          <PageFrame width="wide">{children}</PageFrame>
+        </main>
       </div>
     </div>
   );
@@ -182,17 +193,23 @@ function SuperAdminSidebar({
     <aside
       className={cn(
         "flex h-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
-        collapsed ? "w-[72px]" : "w-[260px]",
+        collapsed
+          ? "w-[var(--shell-sidebar-collapsed)]"
+          : "w-[var(--shell-sidebar-width)]",
         className
       )}
     >
       <div
         className={cn(
-          "flex h-14 items-center border-b border-sidebar-border px-3",
+          "shell-topbar flex items-center border-b border-sidebar-border px-2.5",
           collapsed ? "justify-center" : "justify-between gap-2"
         )}
       >
-        <Link href="/super-admin/dashboard" onClick={onNavigate} className="min-w-0">
+        <Link
+          href="/super-admin/dashboard"
+          onClick={onNavigate}
+          className="min-w-0"
+        >
           <WorkSphereLogo collapsed={collapsed} />
         </Link>
         {!collapsed ? (
@@ -208,11 +225,11 @@ function SuperAdminSidebar({
       </div>
 
       {!collapsed ? (
-        <div className="px-3 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Platform control
+        <div className="px-3 py-2">
+          <p className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+            Platform
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
             Super Admin · multi-tenant
           </p>
         </div>
@@ -220,42 +237,17 @@ function SuperAdminSidebar({
 
       <Separator />
 
-      <ScrollArea className="flex-1 px-2 py-3">
-        <nav className="flex flex-col gap-0.5">
-          {superAdminNav.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                title={collapsed ? item.title : undefined}
-                className={cn(
-                  "group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                  collapsed && "justify-center px-2",
-                  active
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground"
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "size-4 shrink-0",
-                    active
-                      ? "text-primary"
-                      : "text-muted-foreground group-hover:text-foreground"
-                  )}
-                />
-                {!collapsed ? <span className="truncate">{item.title}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
+      <ScrollArea className="flex-1">
+        <SidebarNav
+          groups={superAdminNavGroups}
+          pathname={pathname}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
       </ScrollArea>
 
       {collapsed ? (
-        <div className="border-t border-sidebar-border p-2">
+        <div className="border-t border-sidebar-border p-1.5">
           <Button
             variant="ghost"
             size="icon"
@@ -267,9 +259,9 @@ function SuperAdminSidebar({
           </Button>
         </div>
       ) : (
-        <div className="border-t border-sidebar-border px-3 py-3">
-          <p className="text-[11px] text-muted-foreground">
-            WorkSphere Platform · Demo
+        <div className="border-t border-sidebar-border px-3 py-2.5">
+          <p className="text-[10px] text-muted-foreground">
+            WorkSphere Platform
           </p>
         </div>
       )}

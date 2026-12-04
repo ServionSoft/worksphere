@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
+import { PageFrame } from "@/components/layout/page-frame";
 import { CreateProjectDialog } from "@/components/projects/create-project-dialog";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useLocalStorage } from "@/hooks/use-local-storage";
@@ -29,7 +30,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-[280px] p-0" showCloseButton={false}>
+        <SheetContent
+          side="left"
+          className="w-[var(--shell-sidebar-width)] p-0"
+          showCloseButton={false}
+        >
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <AppSidebar
             collapsed={false}
@@ -46,9 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onQuickCreate={() => setCreateOpen(true)}
         />
         <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
-            {children}
-          </div>
+          <PageFrame width="wide">{children}</PageFrame>
         </main>
       </div>
 

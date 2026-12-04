@@ -8,7 +8,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { WorkSphereLogo } from "@/components/layout/logo";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
-import { mainNav } from "@/components/layout/nav-config";
+import { mainNavGroups } from "@/components/layout/nav-config";
+import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { useAuth } from "@/lib/auth-store";
 import { cn } from "@/lib/utils";
 
@@ -33,13 +34,15 @@ export function AppSidebar({
     <aside
       className={cn(
         "flex h-full flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
-        collapsed ? "w-[72px]" : "w-[260px]",
+        collapsed
+          ? "w-[var(--shell-sidebar-collapsed)]"
+          : "w-[var(--shell-sidebar-width)]",
         className
       )}
     >
       <div
         className={cn(
-          "flex h-14 items-center border-b border-sidebar-border px-3",
+          "shell-topbar flex items-center border-b border-sidebar-border px-2.5",
           collapsed ? "justify-center" : "justify-between gap-2"
         )}
       >
@@ -58,51 +61,23 @@ export function AppSidebar({
         ) : null}
       </div>
 
-      <div className={cn("px-3 py-3", collapsed && "px-2")}>
+      <div className={cn("px-2.5 py-2.5", collapsed && "px-1.5")}>
         <WorkspaceSwitcher collapsed={collapsed} />
       </div>
 
       <Separator />
 
-      <ScrollArea className="flex-1 px-2 py-3">
-        <nav className="flex flex-col gap-0.5">
-          {mainNav.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                title={collapsed ? item.title : undefined}
-                className={cn(
-                  "group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
-                  collapsed && "justify-center px-2",
-                  active
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground"
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "size-4 shrink-0",
-                    active
-                      ? "text-primary"
-                      : "text-muted-foreground group-hover:text-foreground"
-                  )}
-                />
-                {!collapsed ? <span className="truncate">{item.title}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
+      <ScrollArea className="flex-1">
+        <SidebarNav
+          groups={mainNavGroups}
+          pathname={pathname}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
       </ScrollArea>
 
       {collapsed ? (
-        <div className="border-t border-sidebar-border p-2">
+        <div className="border-t border-sidebar-border p-1.5">
           {isSuperAdmin ? (
             <Button
               variant="ghost"
@@ -128,7 +103,7 @@ export function AppSidebar({
           </Button>
         </div>
       ) : (
-        <div className="border-t border-sidebar-border px-3 py-3">
+        <div className="border-t border-sidebar-border px-3 py-2.5">
           {isSuperAdmin ? (
             <Button
               size="sm"
@@ -142,9 +117,7 @@ export function AppSidebar({
               Super Admin
             </Button>
           ) : null}
-          <p className="text-[11px] text-muted-foreground">
-            Apex Digital · Enterprise
-          </p>
+          <p className="text-[10px] text-muted-foreground">WorkSphere · Agency</p>
         </div>
       )}
     </aside>

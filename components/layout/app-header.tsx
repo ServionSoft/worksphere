@@ -65,7 +65,7 @@ export function AppHeader({ onOpenMobileNav, onQuickCreate }: AppHeaderProps) {
   const unread = notes.filter((n) => !n.read).length;
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/95 px-3 backdrop-blur supports-backdrop-filter:bg-background/80 sm:px-5">
+    <header className="shell-topbar sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur supports-backdrop-filter:bg-background/90 sm:gap-3 sm:px-4">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -84,9 +84,14 @@ export function AppHeader({ onOpenMobileNav, onQuickCreate }: AppHeaderProps) {
               <div key={crumb.href} className="contents">
                 <BreadcrumbItem>
                   {isLast ? (
-                    <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                    <BreadcrumbPage className="text-[13px]">
+                      {crumb.label}
+                    </BreadcrumbPage>
                   ) : (
-                    <BreadcrumbLink render={<Link href={crumb.href} />}>
+                    <BreadcrumbLink
+                      className="text-[13px]"
+                      render={<Link href={crumb.href} />}
+                    >
                       {crumb.label}
                     </BreadcrumbLink>
                   )}
@@ -98,13 +103,14 @@ export function AppHeader({ onOpenMobileNav, onQuickCreate }: AppHeaderProps) {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div className="relative ml-auto w-full max-w-md">
-        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative ml-auto w-full max-w-sm">
+        <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search projects, tasks, people..."
-          className="h-9 bg-muted/40 pl-8"
+          placeholder="Search…"
+          aria-label="Global search"
+          className="h-7 border-border/80 bg-muted/30 pl-7 text-[13px]"
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               router.push(

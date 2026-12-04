@@ -9,6 +9,8 @@ import {
   Settings,
   Store,
 } from "lucide-react";
+import type { SidebarNavGroup, SidebarNavItem } from "@/components/layout/sidebar-nav";
+import { flattenNavGroups } from "@/components/layout/sidebar-nav";
 
 export interface SuperAdminNavItem {
   title: string;
@@ -16,40 +18,62 @@ export interface SuperAdminNavItem {
   icon: LucideIcon;
 }
 
-export const superAdminNav: SuperAdminNavItem[] = [
+export const superAdminNavGroups: SidebarNavGroup[] = [
   {
-    title: "Overview",
-    href: "/super-admin/dashboard",
-    icon: LayoutDashboard,
-  },
-  { title: "Tenants", href: "/super-admin/tenants", icon: Building2 },
-  {
-    title: "Subscriptions",
-    href: "/super-admin/subscriptions",
-    icon: CreditCard,
-  },
-  {
-    title: "Marketplace",
-    href: "/super-admin/marketplace",
-    icon: Store,
-  },
-  { title: "Revenue", href: "/super-admin/revenue", icon: LineChart },
-  {
-    title: "Notifications",
-    href: "/super-admin/notifications",
-    icon: Bell,
+    id: "platform",
+    label: "Platform",
+    items: [
+      {
+        title: "Overview",
+        href: "/super-admin/dashboard",
+        icon: LayoutDashboard,
+      },
+      { title: "Tenants", href: "/super-admin/tenants", icon: Building2 },
+      {
+        title: "Subscriptions",
+        href: "/super-admin/subscriptions",
+        icon: CreditCard,
+      },
+    ],
   },
   {
-    title: "Activity & Security",
-    href: "/super-admin/activity",
-    icon: Activity,
+    id: "commerce",
+    label: "Commerce",
+    items: [
+      {
+        title: "Marketplace",
+        href: "/super-admin/marketplace",
+        icon: Store,
+      },
+      { title: "Revenue", href: "/super-admin/revenue", icon: LineChart },
+    ],
   },
   {
-    title: "Platform settings",
-    href: "/super-admin/settings",
-    icon: Settings,
+    id: "ops",
+    label: "Operations",
+    items: [
+      {
+        title: "Notifications",
+        href: "/super-admin/notifications",
+        icon: Bell,
+      },
+      {
+        title: "Activity & Security",
+        href: "/super-admin/activity",
+        icon: Activity,
+      },
+      {
+        title: "Platform settings",
+        href: "/super-admin/settings",
+        icon: Settings,
+      },
+    ],
   },
 ];
+
+export const superAdminNav: SuperAdminNavItem[] = flattenNavGroups(
+  superAdminNavGroups
+) as SidebarNavItem[];
 
 export function superAdminBreadcrumbs(pathname: string) {
   if (pathname === "/super-admin/dashboard" || pathname === "/super-admin") {
