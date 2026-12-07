@@ -410,8 +410,8 @@ export function ProjectStoryTab({
   return (
     <div className="flex flex-col gap-4">
       <SectionCard
-        title="Project story"
-        description="How scopes arrived, milestones and sprints ran, who built them, and how the client signed off."
+        title="Full project story"
+        description="Simple timeline: client agreement → milestones → sprints → people → client sign-off."
       >
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

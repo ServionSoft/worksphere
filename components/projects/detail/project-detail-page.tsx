@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { ArrowLeft, MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowLeft,
+  ChevronDown,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -14,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ProjectStatusBadge } from "@/components/shared/status-badge";
 import { PriorityBadge } from "@/components/shared/priority-badge";
-import { ProjectOverviewTab } from "@/components/projects/detail/project-overview-tab";
+import { ProjectHomeTab } from "@/components/projects/detail/project-home-tab";
 import { ProjectStoryTab } from "@/components/projects/detail/project-story-tab";
 import { ProjectKanban } from "@/components/projects/detail/project-kanban";
 import { ProjectTaskTable } from "@/components/projects/detail/project-task-table";
@@ -34,48 +40,84 @@ import {
   canDeleteProjects,
 } from "@/components/projects/delete-project-dialog";
 import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
+import { SectionCard } from "@/components/shared/section-card";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 interface ProjectDetailPageProps {
   projectId: string;
 }
 
-/**
- * Canonical admin project-detail tabs in agency lifecycle order.
- * Values are stable deep-link keys (`?tab=`). Labels are display-only.
- */
-export const PROJECT_DETAIL_TABS = [
-  { value: "overview", label: "Overview" },
-  { value: "story", label: "Story" },
-  { value: "scope", label: "Scope" },
-  { value: "proposal", label: "Proposal" },
-  { value: "documents", label: "Documents" },
-  { value: "approvals", label: "Approvals" },
-  { value: "onboarding", label: "Onboarding" },
-  { value: "production-plan", label: "Production Plan" },
-  { value: "milestones", label: "Milestones" },
-  { value: "resources", label: "Resources" },
-  { value: "timeline", label: "Timeline" },
-  { value: "board", label: "Board" },
-  { value: "tasks", label: "Tasks" },
-  { value: "finance", label: "Finance" },
-  { value: "activity", label: "Activity" },
+/** Primary nav — simple words a new teammate understands. */
+export const PROJECT_PRIMARY_TABS = [
+  { value: "home", label: "Home" },
+  { value: "agreement", label: "Client agreement" },
+  { value: "work", label: "Work" },
+  { value: "team", label: "Team" },
+  { value: "money", label: "Money" },
+  { value: "more", label: "More" },
 ] as const;
 
-export type ProjectDetailTabValue =
-  (typeof PROJECT_DETAIL_TABS)[number]["value"];
+const WORK_VIEWS = [
+  { value: "plan", label: "Plan" },
+  { value: "board", label: "Board" },
+  { value: "tasks", label: "Tasks" },
+  { value: "timeline", label: "Timeline" },
+  { value: "story", label: "Full story" },
+] as const;
 
-const PROJECT_DETAIL_TAB_VALUES = new Set<string>(
-  PROJECT_DETAIL_TABS.map((t) => t.value)
-);
+const MORE_VIEWS = [
+  { value: "approvals", label: "Approvals" },
+  { value: "documents", label: "Documents" },
+  { value: "onboarding", label: "Onboarding" },
+  { value: "activity", label: "Activity" },
+  { value: "notes", label: "Raw scope notes" },
+] as const;
+
+/** Legacy deep-links still resolve so old URLs keep working. */
+const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
+  overview: { tab: "home" },
+  story: { tab: "work", view: "story" },
+  scope: { tab: "more", view: "notes" },
+  proposal: { tab: "agreement" },
+  documents: { tab: "more", view: "documents" },
+  approvals: { tab: "more", view: "approvals" },
+  onboarding: { tab: "more", view: "onboarding" },
+  "production-plan": { tab: "work", view: "plan" },
+  milestones: { tab: "work", view: "plan" },
+  resources: { tab: "team" },
+  timeline: { tab: "work", view: "timeline" },
+  board: { tab: "work", view: "board" },
+  tasks: { tab: "work", view: "tasks" },
+  finance: { tab: "money" },
+  activity: { tab: "more", view: "activity" },
+  home: { tab: "home" },
+  agreement: { tab: "agreement" },
+  work: { tab: "work" },
+  team: { tab: "team" },
+  money: { tab: "money" },
+  more: { tab: "more" },
+};
+
+/** @deprecated use PROJECT_PRIMARY_TABS — kept for any imports expecting old export */
+export const PROJECT_DETAIL_TABS = PROJECT_PRIMARY_TABS;
+
+export type ProjectDetailTabValue =
+  (typeof PROJECT_PRIMARY_TABS)[number]["value"];
+
+function resolveTab(raw: string | null): { tab: string; view?: string } {
+  if (!raw) return { tab: "home" };
+  return LEGACY_TAB_MAP[raw] ?? { tab: "home" };
+}
 
 export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   const { user } = useRequiredAuth();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const {
     hydrated,
@@ -84,21 +126,43 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     milestones,
     addTask,
   } = useWorkspaceStore();
+
   const tabFromQuery = searchParams.get("tab");
+  const viewFromQuery = searchParams.get("view");
+
   const [tab, setTab] = useLocalStorage(
-    `worksphere.project.${projectId}.tab`,
-    "overview"
+    `worksphere.project.${projectId}.tab.v2`,
+    "home"
+  );
+  const [workView, setWorkView] = useLocalStorage(
+    `worksphere.project.${projectId}.workView`,
+    "plan"
+  );
+  const [moreView, setMoreView] = useLocalStorage(
+    `worksphere.project.${projectId}.moreView`,
+    "approvals"
   );
   const [mountedTab, setMountedTab] = useState(tab);
-
-  useEffect(() => {
-    if (tabFromQuery && PROJECT_DETAIL_TAB_VALUES.has(tabFromQuery)) {
-      setMountedTab(tabFromQuery);
-      setTab(tabFromQuery);
-    }
-  }, [tabFromQuery, setTab]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const allowDelete = canDeleteProjects(user.role);
+
+  useEffect(() => {
+    if (!tabFromQuery) return;
+    const next = resolveTab(tabFromQuery);
+    setMountedTab(next.tab);
+    setTab(next.tab);
+    if (next.tab === "work") {
+      const v =
+        viewFromQuery ||
+        next.view ||
+        "plan";
+      if (WORK_VIEWS.some((w) => w.value === v)) setWorkView(v);
+    }
+    if (next.tab === "more") {
+      const v = viewFromQuery || next.view || "approvals";
+      if (MORE_VIEWS.some((m) => m.value === v)) setMoreView(v);
+    }
+  }, [tabFromQuery, viewFromQuery, setTab, setWorkView, setMoreView]);
 
   const project = projects.find((p) => p.id === projectId);
 
@@ -110,6 +174,17 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     () => milestones.filter((m) => m.projectId === projectId),
     [milestones, projectId]
   );
+
+  function goTab(nextTab: string, view?: string) {
+    setMountedTab(nextTab);
+    setTab(nextTab);
+    if (nextTab === "work" && view) setWorkView(view);
+    if (nextTab === "more" && view) setMoreView(view);
+    const qs = new URLSearchParams();
+    qs.set("tab", nextTab);
+    if (view) qs.set("view", view);
+    router.replace(`/projects/${projectId}?${qs.toString()}`, { scroll: false });
+  }
 
   if (!hydrated || (!project && projects.length === 0)) {
     return (
@@ -154,10 +229,14 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
       milestoneId: null,
       order: projectTasks.filter((t) => !t.parentId).length + 1,
     });
-    setMountedTab("tasks");
-    setTab("tasks");
+    goTab("work", "tasks");
     toast.success("Task created");
   }
+
+  const activeWorkView =
+    WORK_VIEWS.some((w) => w.value === workView) ? workView : "plan";
+  const activeMoreView =
+    MORE_VIEWS.some((m) => m.value === moreView) ? moreView : "approvals";
 
   return (
     <div className="flex flex-col gap-5">
@@ -182,29 +261,27 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               <PriorityBadge priority={project.priority} />
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {project.clientName} · PM {project.managerName} · Start{" "}
-              {formatDate(project.startDate)} · Deadline{" "}
+              {project.clientName} · PM {project.managerName} ·{" "}
+              {formatDate(project.startDate)} →{" "}
               <span className="font-medium text-foreground">
                 {formatDate(project.dueDate)}
-              </span>{" "}
-              · {formatCurrency(project.spent, project.currency, true)} /{" "}
-              {formatCurrency(project.budget, project.currency, true)}
+              </span>
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => goTab("agreement")}
+            >
+              Client agreement
+            </Button>
             <Button size="sm" variant="outline" onClick={quickAddTask}>
               <Plus data-icon="inline-start" />
               Add task
             </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                setMountedTab("approvals");
-                setTab("approvals");
-                toast.message("Open Approvals to submit work");
-              }}
-            >
-              Submit for approval
+            <Button size="sm" onClick={() => goTab("more", "approvals")}>
+              Approvals
             </Button>
             {allowDelete ? (
               <DropdownMenu>
@@ -232,24 +309,30 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           deliveryProgress={project.progress}
           milestones={projectMilestones}
           variant="header"
-          scopesHref={`/projects/${project.id}?tab=proposal`}
+          scopesHref={`/projects/${project.id}?tab=agreement`}
         />
+        <p className="text-xs text-muted-foreground">
+          Flow: <span className="text-foreground">Client agreement</span> →{" "}
+          <span className="text-foreground">Work</span> →{" "}
+          <span className="text-foreground">Team</span> →{" "}
+          <span className="text-foreground">Approvals</span>
+          {project.budget > 0
+            ? ` · Budget ${formatCurrency(project.budget, project.currency, true)}`
+            : null}
+        </p>
       </div>
 
       <Tabs
         value={mountedTab}
         onValueChange={(value) => {
-          if (typeof value === "string") {
-            setMountedTab(value);
-            setTab(value);
-          }
+          if (typeof value === "string") goTab(value);
         }}
       >
         <TabsList
           variant="line"
           className="w-full justify-start overflow-x-auto scroll-smooth [-ms-overflow-style:none] [scrollbar-width:thin]"
         >
-          {PROJECT_DETAIL_TABS.map((item) => (
+          {PROJECT_PRIMARY_TABS.map((item) => (
             <TabsTrigger
               key={item.value}
               value={item.value}
@@ -260,58 +343,161 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           ))}
         </TabsList>
 
-        <TabsContent value="overview" className="mt-4">
-          <ProjectOverviewTab
+        <TabsContent value="home" className="mt-4">
+          <ProjectHomeTab
             project={project}
             tasks={projectTasks}
             milestones={projectMilestones}
+            onGo={(t) => goTab(t)}
           />
         </TabsContent>
-        <TabsContent value="story" className="mt-4">
-          <ProjectStoryTab
-            project={project}
-            tasks={projectTasks}
-            milestones={projectMilestones}
-          />
-        </TabsContent>
-        <TabsContent value="scope" className="mt-4">
-          <ProjectScopeTab project={project} />
-        </TabsContent>
-        <TabsContent value="proposal" className="mt-4">
+
+        <TabsContent value="agreement" className="mt-4">
+          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
+            <p className="text-sm font-medium">Client agreement</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              This is what you send the client: proposals, prices, and milestone
+              packages. When they approve, work can start. New scope additions
+              also show up here.
+            </p>
+          </div>
           <ProjectProposalStudio project={project} />
         </TabsContent>
-        <TabsContent value="documents" className="mt-4">
-          <ProjectDocuments projectId={project.id} />
+
+        <TabsContent value="work" className="mt-4">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium">Work</p>
+              <p className="text-xs text-muted-foreground">
+                Milestones → sprints → tasks. This is how the team executes the
+                approved agreement.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {WORK_VIEWS.map((v) => (
+                <Button
+                  key={v.value}
+                  size="sm"
+                  variant={activeWorkView === v.value ? "default" : "outline"}
+                  className={cn(activeWorkView === v.value && "pointer-events-none")}
+                  onClick={() => goTab("work", v.value)}
+                >
+                  {v.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {activeWorkView === "plan" ? (
+            <div className="space-y-4">
+              <ProjectMilestones projectId={project.id} />
+              <ProductionPlanStudio project={project} />
+            </div>
+          ) : null}
+          {activeWorkView === "board" ? (
+            <ProjectKanban projectId={project.id} />
+          ) : null}
+          {activeWorkView === "tasks" ? (
+            <ProjectTaskTable project={project} />
+          ) : null}
+          {activeWorkView === "timeline" ? (
+            <ProjectGantt project={project} tasks={projectTasks} interactive />
+          ) : null}
+          {activeWorkView === "story" ? (
+            <ProjectStoryTab
+              project={project}
+              tasks={projectTasks}
+              milestones={projectMilestones}
+            />
+          ) : null}
         </TabsContent>
-        <TabsContent value="approvals" className="mt-4">
-          <ProjectApprovals projectId={project.id} />
-        </TabsContent>
-        <TabsContent value="onboarding" className="mt-4">
-          <ProjectOnboardingPanel project={project} />
-        </TabsContent>
-        <TabsContent value="production-plan" className="mt-4">
-          <ProductionPlanStudio project={project} />
-        </TabsContent>
-        <TabsContent value="milestones" className="mt-4">
-          <ProjectMilestones projectId={project.id} />
-        </TabsContent>
-        <TabsContent value="resources" className="mt-4">
+
+        <TabsContent value="team" className="mt-4">
+          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
+            <p className="text-sm font-medium">Team</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Who is working on this project — assign people to milestones and
+              tasks.
+            </p>
+          </div>
           <ProjectResourceBoard project={project} />
         </TabsContent>
-        <TabsContent value="timeline" className="mt-4">
-          <ProjectGantt project={project} tasks={projectTasks} interactive />
-        </TabsContent>
-        <TabsContent value="board" className="mt-4">
-          <ProjectKanban projectId={project.id} />
-        </TabsContent>
-        <TabsContent value="tasks" className="mt-4">
-          <ProjectTaskTable project={project} />
-        </TabsContent>
-        <TabsContent value="finance" className="mt-4">
+
+        <TabsContent value="money" className="mt-4">
+          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
+            <p className="text-sm font-medium">Money</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Client prices, developer budgets, and milestone finance for this
+              project.
+            </p>
+          </div>
           <MilestoneFinancePanel projectId={project.id} />
         </TabsContent>
-        <TabsContent value="activity" className="mt-4">
-          <ProjectActivity projectId={project.id} />
+
+        <TabsContent value="more" className="mt-4">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium">More</p>
+              <p className="text-xs text-muted-foreground">
+                Extra tools — still available, just not in the way on day one.
+              </p>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button size="sm" variant="outline">
+                    {MORE_VIEWS.find((m) => m.value === activeMoreView)?.label ||
+                      "Choose"}
+                    <ChevronDown data-icon="inline-end" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                {MORE_VIEWS.map((m) => (
+                  <DropdownMenuItem
+                    key={m.value}
+                    onClick={() => goTab("more", m.value)}
+                  >
+                    {m.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {MORE_VIEWS.map((v) => (
+              <Button
+                key={v.value}
+                size="sm"
+                variant={activeMoreView === v.value ? "default" : "outline"}
+                onClick={() => goTab("more", v.value)}
+              >
+                {v.label}
+              </Button>
+            ))}
+          </div>
+
+          {activeMoreView === "approvals" ? (
+            <ProjectApprovals projectId={project.id} />
+          ) : null}
+          {activeMoreView === "documents" ? (
+            <ProjectDocuments projectId={project.id} />
+          ) : null}
+          {activeMoreView === "onboarding" ? (
+            <ProjectOnboardingPanel project={project} />
+          ) : null}
+          {activeMoreView === "activity" ? (
+            <ProjectActivity projectId={project.id} />
+          ) : null}
+          {activeMoreView === "notes" ? (
+            <SectionCard
+              title="Raw scope notes"
+              description="Internal intake notes — the client-facing package lives under Client agreement."
+            >
+              <ProjectScopeTab project={project} />
+            </SectionCard>
+          ) : null}
         </TabsContent>
       </Tabs>
 

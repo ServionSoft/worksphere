@@ -80,24 +80,24 @@ export function summarizeProjectScopeProgress(input: {
   let detail: string;
 
   if (packageTotal === 0) {
-    headline = "No scope packages yet";
+    headline = "No client agreement yet";
     detail = forClient
-      ? "When your agency shares a proposal, it will appear here as the first scope package."
-      : "Create and send a proposal to start the first scope package for this project.";
+      ? "When your agency sends a proposal, it will show up here."
+      : "Send a proposal under Client agreement to get started.";
   } else if (approvedCount === 0 && active) {
     headline = activeLabel
-      ? `Scope package in flight · ${activeLabel}`
-      : "Scope package in flight";
+      ? `Agreement in progress · ${activeLabel}`
+      : "Agreement in progress";
     detail = `${active.title || `v${active.versionNumber}`} · delivery ${deliveryProgress}% · milestones ${milestonesCompleted}/${milestonesTotal || 0}`;
   } else if (approvedCount > 0 && active) {
-    headline = `${approvedCount} scope${approvedCount === 1 ? "" : "s"} completed · ${activeLabel ?? "next scope open"}`;
-    detail = `Completed packages stay on record while new client scope additions continue. Delivery ${deliveryProgress}% · milestones ${milestonesCompleted}/${milestonesTotal || 0}`;
+    headline = `${approvedCount} agreement${approvedCount === 1 ? "" : "s"} done · ${activeLabel ?? "new addition open"}`;
+    detail = `Finished agreements stay on record. New client requests open the next one. Delivery ${deliveryProgress}% · milestones ${milestonesCompleted}/${milestonesTotal || 0}`;
   } else {
-    headline = `${approvedCount} scope${approvedCount === 1 ? "" : "s"} completed`;
+    headline = `${approvedCount} agreement${approvedCount === 1 ? "" : "s"} done`;
     detail =
       deliveryProgress >= 100
-        ? `All contracted scope packages are approved and delivery is complete (${deliveryProgress}%).`
-        : `Contracted scopes are approved. Delivery ${deliveryProgress}% · milestones ${milestonesCompleted}/${milestonesTotal || 0}`;
+        ? `Agreements approved and delivery is complete (${deliveryProgress}%).`
+        : `Agreements approved. Delivery ${deliveryProgress}% · milestones ${milestonesCompleted}/${milestonesTotal || 0}`;
   }
 
   return {
@@ -122,15 +122,15 @@ export function scopeStatusLabel(
 ): string {
   switch (status) {
     case "approved":
-      return "Completed scope";
+      return "Approved";
     case "superseded":
-      return "Superseded";
+      return "Replaced";
     case "pending_client_review":
-      return forClient ? "Awaiting your review" : "Pending client review";
+      return forClient ? "Waiting for you" : "Waiting for client";
     case "revised_resent":
-      return forClient ? "Revised — review again" : "Revised & resent";
+      return forClient ? "Updated — review again" : "Updated for client";
     case "changes_requested":
-      return "Changes requested";
+      return "Client asked changes";
     case "draft":
       return "Draft";
     default:

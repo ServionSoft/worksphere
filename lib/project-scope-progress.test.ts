@@ -74,7 +74,7 @@ describe("summarizeProjectScopeProgress", () => {
     expect(summary.scopePackagePct).toBe(50);
     expect(summary.milestonesCompleted).toBe(1);
     expect(summary.deliveryProgress).toBe(90);
-    expect(summary.headline).toContain("1 scope completed");
+    expect(summary.headline).toContain("1 agreement done");
     expect(summary.headline).toContain("awaiting client review");
   });
 
@@ -91,6 +91,6 @@ describe("summarizeProjectScopeProgress", () => {
 
     expect(summary.packageTotal).toBe(1);
     expect(summary.active).toBeNull();
-    expect(summary.headline).toContain("1 scope completed");
+    expect(summary.headline).toContain("1 agreement done");
   });
 });

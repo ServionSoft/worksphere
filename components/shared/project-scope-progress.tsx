@@ -98,8 +98,9 @@ export function ProjectScopeProgress({
           </span>
           {!loading && summary.packageTotal > 0 ? (
             <span className="tabular-nums">
-              Scopes {summary.approvedCount}/{summary.packageTotal} · Milestones{" "}
-              {summary.milestonesCompleted}/{summary.milestonesTotal || 0}
+              Agreements {summary.approvedCount}/{summary.packageTotal} ·
+              Milestones {summary.milestonesCompleted}/
+              {summary.milestonesTotal || 0}
             </span>
           ) : null}
           {scopesHref ? (
@@ -107,7 +108,7 @@ export function ProjectScopeProgress({
               href={scopesHref}
               className="font-medium text-foreground underline-offset-2 hover:underline"
             >
-              {forClient ? "View proposals" : "Open proposal"}
+              {forClient ? "View proposals" : "Client agreement"}
             </Link>
           ) : null}
         </div>
@@ -117,8 +118,8 @@ export function ProjectScopeProgress({
 
   return (
     <SectionCard
-      title="Scope packages & progress"
-      description="Completed client scopes stay on record; new additions open the next package."
+      title="Progress at a glance"
+      description="How much delivery is done, and which client agreements are finished vs still open."
       className={className}
     >
       <div className="flex flex-col gap-4">
@@ -135,7 +136,7 @@ export function ProjectScopeProgress({
         <div>
           <div className="mb-1.5 flex items-center justify-between text-xs">
             <span className="text-muted-foreground">
-              Scope packages completed
+              Client agreements completed
             </span>
             <span className="font-medium tabular-nums">
               {summary.approvedCount}/{summary.packageTotal || 0}

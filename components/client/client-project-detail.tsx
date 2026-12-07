@@ -150,13 +150,13 @@ export function ClientProjectDetail({ projectId }: { projectId: string }) {
 
       <Tabs value={tab} onValueChange={(v) => typeof v === "string" && setTab(v)}>
         <TabsList variant="line" className="w-full justify-start overflow-x-auto">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="progress">Production</TabsTrigger>
-          <TabsTrigger value="milestones">Milestones</TabsTrigger>
-          <TabsTrigger value="deliverables">Deliverables</TabsTrigger>
+          <TabsTrigger value="overview">Home</TabsTrigger>
+          <TabsTrigger value="milestones">Work</TabsTrigger>
           <TabsTrigger value="approvals">Approvals</TabsTrigger>
-          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="deliverables">Deliverables</TabsTrigger>
           <TabsTrigger value="messages">Messages</TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="progress">Task list</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
 
