@@ -2,14 +2,26 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WorkSphereLogo } from "@/components/layout/logo";
 import { useAuth } from "@/lib/auth-store";
+import type { PortalKind } from "@/lib/portal-types";
 
 export function ForgotPasswordPage() {
   const { requestPasswordReset } = useAuth();
+  const searchParams = useSearchParams();
+  const portalParam = searchParams.get("portal");
+  const portal: PortalKind | undefined =
+    portalParam === "admin" ||
+    portalParam === "client" ||
+    portalParam === "developer"
+      ? portalParam
+      : undefined;
+  const backHref = portal ? `/login?portal=${portal}` : "/login";
+
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -21,7 +33,7 @@ export function ForgotPasswordPage() {
     setMessage(null);
     setSubmitting(true);
     try {
-      const result = await requestPasswordReset(email);
+      const result = await requestPasswordReset(email, portal);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -57,7 +69,7 @@ export function ForgotPasswordPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@worksphere.demo"
+                placeholder="you@company.com"
                 disabled={submitting}
               />
             </div>
@@ -85,15 +97,11 @@ export function ForgotPasswordPage() {
             </Button>
           </form>
 
-          <p className="mt-4 text-xs text-muted-foreground">
-            Prefer using the test account buttons on the sign-in page.
-          </p>
-
           <Button
             variant="ghost"
             size="sm"
             className="mt-4"
-            render={<Link href="/login" />}
+            render={<Link href={backHref} />}
             nativeButton={false}
           >
             <ArrowLeft data-icon="inline-start" />

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,15 @@ import { toast } from "sonner";
 
 export function ResetPasswordPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const portalParam = searchParams.get("portal");
+  const loginHref =
+    portalParam === "admin" ||
+    portalParam === "developer" ||
+    portalParam === "client"
+      ? `/login?portal=${portalParam}`
+      : "/login";
+
   const [ready, setReady] = useState(false);
   const [hasSession, setHasSession] = useState(false);
   const [password, setPassword] = useState("");
@@ -38,8 +47,44 @@ export function ResetPasswordPage() {
         setReady(true);
         return;
       }
-      const { data } = await supabase.auth.getSession();
+
+      let { data } = await supabase.auth.getSession();
       if (cancelled) return;
+
+      if (!data.session) {
+        const code = searchParams.get("code");
+        if (code) {
+          const { data: exchanged, error: exchangeErr } =
+            await supabase.auth.exchangeCodeForSession(code);
+          if (cancelled) return;
+          if (exchangeErr) {
+            setError(exchangeErr.message);
+            setReady(true);
+            return;
+          }
+          data = { session: exchanged.session };
+        }
+      }
+
+      if (!data.session) {
+        await new Promise<void>((resolve) => {
+          const timeout = window.setTimeout(() => resolve(), 1500);
+          const {
+            data: { subscription },
+          } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (session) {
+              window.clearTimeout(timeout);
+              subscription.unsubscribe();
+              resolve();
+            }
+          });
+          window.setTimeout(() => subscription.unsubscribe(), 1600);
+        });
+        if (cancelled) return;
+        const again = await supabase.auth.getSession();
+        data = again.data;
+      }
+
       setHasSession(Boolean(data.session));
       if (!data.session) {
         setError(
@@ -52,7 +97,7 @@ export function ResetPasswordPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [searchParams]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,8 +123,10 @@ export function ResetPasswordPage() {
         setError(updateErr.message);
         return;
       }
-      toast.success("Password updated");
-      router.replace("/login");
+      toast.success("Password updated — sign in with your new password");
+      // End recovery session so GuestOnly / portal bootstrap don't auto-enter.
+      await supabase.auth.signOut();
+      router.replace(loginHref);
     } finally {
       setSubmitting(false);
     }
@@ -99,26 +146,52 @@ export function ResetPasswordPage() {
         </div>
         <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
           {!ready ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               Checking reset session…
-            </p>
+            </div>
+          ) : !hasSession ? (
+            <div className="flex flex-col gap-3">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {error ||
+                  "Password reset session not found. Open the link from your email again."}
+              </div>
+              <Button
+                variant="outline"
+                render={<Link href="/login/forgot-password" />}
+                nativeButton={false}
+              >
+                Request a new link
+              </Button>
+              <Button
+                variant="ghost"
+                render={<Link href={loginHref} />}
+                nativeButton={false}
+              >
+                Back to sign in
+              </Button>
+            </div>
           ) : (
             <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium">New password</label>
+                <label htmlFor="new-password" className="text-xs font-medium">
+                  New password
+                </label>
                 <div className="relative">
                   <Input
+                    id="new-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    disabled={!hasSession || submitting}
                     autoComplete="new-password"
+                    disabled={submitting}
+                    className="pr-10"
                   />
                   <button
                     type="button"
                     className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
                     onClick={() => setShowPassword((v) => !v)}
+                    tabIndex={-1}
                   >
                     {showPassword ? (
                       <EyeOff className="size-4" />
@@ -129,13 +202,16 @@ export function ResetPasswordPage() {
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium">Confirm password</label>
+                <label htmlFor="confirm-password" className="text-xs font-medium">
+                  Confirm password
+                </label>
                 <Input
-                  type="password"
+                  id="confirm-password"
+                  type={showPassword ? "text" : "password"}
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  disabled={!hasSession || submitting}
                   autoComplete="new-password"
+                  disabled={submitting}
                 />
               </div>
               {error ? (
@@ -143,24 +219,15 @@ export function ResetPasswordPage() {
                   {error}
                 </div>
               ) : null}
-              <Button type="submit" disabled={!hasSession || submitting}>
+              <Button type="submit" disabled={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="animate-spin" data-icon="inline-start" />
-                    Updating…
+                    Saving…
                   </>
                 ) : (
                   "Update password"
                 )}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                render={<Link href="/login" />}
-                nativeButton={false}
-              >
-                Back to sign in
               </Button>
             </form>
           )}

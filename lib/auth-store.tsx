@@ -101,7 +101,10 @@ interface AuthStoreValue {
   ) => Promise<LoginResult>;
   logout: () => void;
   can: (action: PermissionAction) => boolean;
-  requestPasswordReset: (email: string) => Promise<{ ok: boolean; message: string }>;
+  requestPasswordReset: (
+    email: string,
+    portal?: PortalKind
+  ) => Promise<{ ok: boolean; message: string }>;
   refreshMe: () => Promise<void>;
 }
 
@@ -354,7 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const requestPasswordReset = useCallback(
-    async (email: string) => {
+    async (email: string, portal?: PortalKind) => {
       if (!email.trim()) {
         return { ok: false, message: "Email is required." };
       }
@@ -382,8 +385,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!supabase) {
         return { ok: false, message: "Supabase is not configured." };
       }
+      const nextPath =
+        portal === "admin" || portal === "client" || portal === "developer"
+          ? `/login/reset-password?portal=${portal}`
+          : "/login/reset-password";
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: authCallbackUrl("/login/reset-password"),
+        // Land on callback → exchange recovery code → set-password UI.
+        // GuestOnly must allow /login/reset-password while recovery session is active.
+        redirectTo: authCallbackUrl(nextPath),
       });
       if (error) return { ok: false, message: error.message };
       return {

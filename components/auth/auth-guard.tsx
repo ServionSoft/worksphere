@@ -66,24 +66,37 @@ export function RequireSession({ children }: { children: React.ReactNode }) {
   return children;
 }
 
+/** Auth pages that require a recovery/invite session and must stay visible. */
+function isSessionAuthFlowPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname.startsWith("/login/reset-password") ||
+    pathname.startsWith("/login/accept-invite")
+  );
+}
+
 /** Redirect authenticated users away from public auth pages. */
 export function GuestOnly({ children }: { children: React.ReactNode }) {
   const { user, hydrated, isAuthenticated } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const allowAuthedFlow = isSessionAuthFlowPath(pathname);
 
   useEffect(() => {
     if (!hydrated) return;
+    // Password reset / invite acceptance land with a Supabase session already
+    // established — do not bounce them to the portal before they set a password.
+    if (allowAuthedFlow) return;
     if (isAuthenticated && user) {
       router.replace(portalHome(user.portal, user.role));
     }
-  }, [hydrated, isAuthenticated, user, router]);
+  }, [hydrated, isAuthenticated, user, router, allowAuthedFlow]);
 
   // Keep the login segment mounted. Swapping it for a placeholder drops the
   // page from instant-navigation validation while the session is still hydrating.
-  const blocked = !hydrated || (isAuthenticated && !!user);
+  const blocked =
+    !hydrated || (isAuthenticated && !!user && !allowAuthedFlow);
 
-  void pathname;
   void portalForPath;
 
   return (

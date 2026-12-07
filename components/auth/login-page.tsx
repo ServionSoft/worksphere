@@ -239,7 +239,7 @@ export function LoginPage() {
                     Password
                   </label>
                   <Link
-                    href="/login/forgot-password"
+                    href={`/login/forgot-password?portal=${portal}`}
                     className="text-xs font-medium text-primary hover:underline"
                   >
                     Forgot password?
