@@ -15,6 +15,7 @@ import {
 import { ProjectStatusBadge } from "@/components/shared/status-badge";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { ProjectOverviewTab } from "@/components/projects/detail/project-overview-tab";
+import { ProjectStoryTab } from "@/components/projects/detail/project-story-tab";
 import { ProjectKanban } from "@/components/projects/detail/project-kanban";
 import { ProjectTaskTable } from "@/components/projects/detail/project-task-table";
 import { ProjectGantt } from "@/components/projects/detail/project-gantt";
@@ -50,6 +51,7 @@ interface ProjectDetailPageProps {
  */
 export const PROJECT_DETAIL_TABS = [
   { value: "overview", label: "Overview" },
+  { value: "story", label: "Story" },
   { value: "scope", label: "Scope" },
   { value: "proposal", label: "Proposal" },
   { value: "documents", label: "Documents" },
@@ -260,6 +262,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
 
         <TabsContent value="overview" className="mt-4">
           <ProjectOverviewTab
+            project={project}
+            tasks={projectTasks}
+            milestones={projectMilestones}
+          />
+        </TabsContent>
+        <TabsContent value="story" className="mt-4">
+          <ProjectStoryTab
             project={project}
             tasks={projectTasks}
             milestones={projectMilestones}
