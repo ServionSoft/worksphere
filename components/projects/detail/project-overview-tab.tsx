@@ -6,6 +6,7 @@ import { SectionCard } from "@/components/shared/section-card";
 import { ProjectStatusBadge } from "@/components/shared/status-badge";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { MilestoneStatusBadge } from "@/components/shared/milestone-badge";
+import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
 import {
   formatCurrency,
   formatDate,
@@ -31,8 +32,21 @@ export function ProjectOverviewTab({
     Math.round((project.spent / Math.max(project.budget, 1)) * 100)
   );
 
+  const milestonesDone = milestones.filter(
+    (m) => m.status === "completed" || m.progress >= 100
+  ).length;
+
   return (
     <div className="grid gap-4 xl:grid-cols-3">
+      <ProjectScopeProgress
+        projectId={project.id}
+        deliveryProgress={project.progress}
+        milestones={milestones}
+        variant="panel"
+        className="xl:col-span-3"
+        scopesHref={`/projects/${project.id}?tab=proposal`}
+      />
+
       <SectionCard
         title="Project information"
         description="Core delivery context"
@@ -106,7 +120,10 @@ export function ProjectOverviewTab({
           </div>
           <div className="grid grid-cols-2 gap-3 text-center">
             <Stat label="Tasks done" value={`${done}/${parents.length}`} />
-            <Stat label="Milestones" value={String(milestones.length)} />
+            <Stat
+              label="Milestones done"
+              value={`${milestonesDone}/${milestones.length}`}
+            />
           </div>
         </div>
       </SectionCard>

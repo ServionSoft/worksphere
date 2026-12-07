@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
@@ -33,6 +32,7 @@ import {
   DeleteProjectDialog,
   canDeleteProjects,
 } from "@/components/projects/delete-project-dialog";
+import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
 import { useLocalStorage } from "@/hooks/use-local-storage";
@@ -225,13 +225,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             ) : null}
           </div>
         </div>
-        <div>
-          <div className="mb-1.5 flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Overall progress</span>
-            <span className="font-medium tabular-nums">{project.progress}%</span>
-          </div>
-          <Progress value={project.progress} />
-        </div>
+        <ProjectScopeProgress
+          projectId={project.id}
+          deliveryProgress={project.progress}
+          milestones={projectMilestones}
+          variant="header"
+          scopesHref={`/projects/${project.id}?tab=proposal`}
+        />
       </div>
 
       <Tabs

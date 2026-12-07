@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SectionCard } from "@/components/shared/section-card";
 import { ProjectStatusBadge } from "@/components/shared/status-badge";
 import { MilestoneStatusBadge } from "@/components/shared/milestone-badge";
+import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
 import { MilestoneReviewForm } from "@/components/client/milestone-review-form";
 import { MilestoneAttachmentsPanel } from "@/components/projects/milestone-attachments-panel";
 import { SubmissionDeliverables } from "@/components/shared/submission-deliverables";
@@ -137,11 +137,14 @@ export function ClientProjectDetail({ projectId }: { projectId: string }) {
             : ` · Contract ${formatCurrency(project.budget, project.currency)}`}
         </p>
         <div className="mt-4">
-          <div className="mb-1 flex justify-between text-xs">
-            <span className="text-muted-foreground">Overall progress</span>
-            <span className="tabular-nums">{project.progress}%</span>
-          </div>
-          <Progress value={project.progress} />
+          <ProjectScopeProgress
+            projectId={project.id}
+            deliveryProgress={project.progress}
+            milestones={projectMilestones}
+            variant="header"
+            forClient
+            scopesHref="/client/proposals"
+          />
         </div>
       </div>
 
@@ -158,22 +161,32 @@ export function ClientProjectDetail({ projectId }: { projectId: string }) {
         </TabsList>
 
         <TabsContent value="overview" className="mt-4">
-          <SectionCard title="Project information">
-            <p className="text-sm text-muted-foreground">{project.description}</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Info label="Project manager" value={project.managerName} />
-              <Info label="Production stage" value={productionStage(project.progress)} />
-              <Info label="Start date" value={formatDate(project.startDate)} />
-              <Info label="Expected delivery" value={formatDate(project.dueDate)} />
-              <Info
-                label="Contract value"
-                value={formatCurrency(project.budget, project.currency)}
-              />
-            </div>
-            <p className="mt-4 text-xs text-muted-foreground">
-              Internal notes, developer private data and confidential cost breakdowns are hidden in the client portal.
-            </p>
-          </SectionCard>
+          <div className="grid gap-4">
+            <ProjectScopeProgress
+              projectId={project.id}
+              deliveryProgress={project.progress}
+              milestones={projectMilestones}
+              variant="panel"
+              forClient
+              scopesHref="/client/proposals"
+            />
+            <SectionCard title="Project information">
+              <p className="text-sm text-muted-foreground">{project.description}</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <Info label="Project manager" value={project.managerName} />
+                <Info label="Production stage" value={productionStage(project.progress)} />
+                <Info label="Start date" value={formatDate(project.startDate)} />
+                <Info label="Expected delivery" value={formatDate(project.dueDate)} />
+                <Info
+                  label="Contract value"
+                  value={formatCurrency(project.budget, project.currency)}
+                />
+              </div>
+              <p className="mt-4 text-xs text-muted-foreground">
+                Internal notes, developer private data and confidential cost breakdowns are hidden in the client portal.
+              </p>
+            </SectionCard>
+          </div>
         </TabsContent>
 
         <TabsContent value="progress" className="mt-4">
