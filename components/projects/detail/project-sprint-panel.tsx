@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Loader2,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SectionCard } from "@/components/shared/section-card";
+import { TaskStatusBadge } from "@/components/shared/status-badge";
 import {
   approveApiSprints,
   createApiSprint,
@@ -43,6 +45,8 @@ export function ProjectSprintPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [milestoneId, setMilestoneId] = useState<string | null>(null);
   const [openSprintId, setOpenSprintId] = useState<string | null>(null);
+  const [editingSprintId, setEditingSprintId] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [draftDesc, setDraftDesc] = useState("");
   const [draftStart, setDraftStart] = useState("");
@@ -90,16 +94,12 @@ export function ProjectSprintPanel({
     }
   }, [planMilestones, milestoneId]);
 
+  // Changing milestone collapses sprints (clean accordion)
   useEffect(() => {
-    if (
-      openSprintId &&
-      !milestoneSprints.some((s) => s.id === openSprintId)
-    ) {
-      setOpenSprintId(milestoneSprints[0]?.id ?? null);
-    } else if (!openSprintId && milestoneSprints[0]) {
-      setOpenSprintId(milestoneSprints[0].id);
-    }
-  }, [milestoneSprints, openSprintId]);
+    setOpenSprintId(null);
+    setEditingSprintId(null);
+    setShowAdd(false);
+  }, [selectedMilestone?.id]);
 
   function tasksForSprint(sprintId: string) {
     return tasks
@@ -135,6 +135,7 @@ export function ProjectSprintPanel({
       setDraftDesc("");
       setDraftStart("");
       setDraftEnd("");
+      setShowAdd(false);
       setOpenSprintId(row.id);
       toast.success("Sprint created");
       await reload();
@@ -157,6 +158,7 @@ export function ProjectSprintPanel({
     setBusy(`del-${id}`);
     try {
       await deleteApiSprint(workspaceId, id);
+      if (openSprintId === id) setOpenSprintId(null);
       toast.success("Sprint deleted");
       await reload();
     } catch (err) {
@@ -230,6 +232,7 @@ export function ProjectSprintPanel({
         status: sprint.status,
       });
       toast.success("Sprint saved");
+      setEditingSprintId(null);
       await reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
@@ -260,300 +263,321 @@ export function ProjectSprintPanel({
     : [];
 
   return (
-    <div className="flex flex-col gap-4">
-      <SectionCard
-        title="Sprints"
-        description="Milestone → Sprint → Task"
-        action={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={Boolean(busy) || planMilestones.length === 0}
-              onClick={() => void onGenerate("append")}
-            >
-              {busy === "generate" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="size-3.5" />
-              )}
-              Suggest sprints
-            </Button>
-            <Button
-              size="sm"
-              disabled={Boolean(busy) || suggestedCount === 0}
-              onClick={() => void onApproveDrafts()}
-            >
-              Approve drafts ({suggestedCount})
-            </Button>
-          </div>
-        }
-      >
-        <p className="text-sm text-muted-foreground">
-          Pick a milestone on the left — its sprints and tasks open here.
-        </p>
+    <div className="grid gap-4 lg:grid-cols-[minmax(200px,260px)_1fr]">
+      <SectionCard title="Milestones" bodyClassName="p-0">
+        <ul className="divide-y divide-border">
+          {planMilestones.map((m) => {
+            const count = sprints.filter((s) => s.milestoneId === m.id).length;
+            const active = selectedMilestone?.id === m.id;
+            return (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex w-full flex-col gap-0.5 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/40",
+                    active && "bg-sky-500/10"
+                  )}
+                  onClick={() => setMilestoneId(m.id)}
+                >
+                  <span className="line-clamp-1 text-sm font-medium">
+                    {m.title}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {count} sprint{count === 1 ? "" : "s"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          {planMilestones.length === 0 ? (
+            <li className="px-4 py-8 text-center text-sm text-muted-foreground">
+              No milestones yet.
+            </li>
+          ) : null}
+        </ul>
       </SectionCard>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(220px,280px)_1fr]">
-        <SectionCard title="Milestones" bodyClassName="p-0">
-          <ul className="divide-y divide-border">
-            {planMilestones.map((m) => {
-              const count = sprints.filter(
-                (s) => s.milestoneId === m.id
-              ).length;
-              const active = selectedMilestone?.id === m.id;
-              return (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    className={cn(
-                      "flex w-full flex-col gap-0.5 px-4 py-3 text-left hover:bg-muted/40",
-                      active && "bg-sky-500/10"
-                    )}
-                    onClick={() => setMilestoneId(m.id)}
+      <div className="flex flex-col gap-3">
+        {!selectedMilestone ? (
+          <SectionCard title="Sprints">
+            <p className="text-sm text-muted-foreground">
+              Select a milestone.
+            </p>
+          </SectionCard>
+        ) : (
+          <SectionCard
+            title={selectedMilestone.title}
+            description={`${milestoneSprints.length} sprint${milestoneSprints.length === 1 ? "" : "s"} · click to expand tasks`}
+            action={
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(busy) || planMilestones.length === 0}
+                  onClick={() => void onGenerate("append")}
+                >
+                  {busy === "generate" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="size-3.5" />
+                  )}
+                  Suggest
+                </Button>
+                {suggestedCount > 0 ? (
+                  <Button
+                    size="sm"
+                    disabled={Boolean(busy)}
+                    onClick={() => void onApproveDrafts()}
                   >
-                    <span className="line-clamp-1 text-sm font-medium">
-                      {m.title}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {count} sprint{count === 1 ? "" : "s"}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-            {planMilestones.length === 0 ? (
-              <li className="px-4 py-8 text-center text-sm text-muted-foreground">
-                No milestones yet.
-              </li>
-            ) : null}
-          </ul>
-        </SectionCard>
-
-        <div className="flex flex-col gap-4">
-          {!selectedMilestone ? (
-            <SectionCard title="Sprints & tasks">
-              <p className="text-sm text-muted-foreground">
-                Select a milestone to see its sprints and tasks.
+                    Approve ({suggestedCount})
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowAdd((v) => !v)}
+                >
+                  <Plus className="size-3.5" />
+                  Add
+                </Button>
+              </div>
+            }
+            bodyClassName="p-0"
+          >
+            {milestoneSprints.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                No sprints yet — Suggest or Add.
               </p>
-            </SectionCard>
-          ) : (
-            <>
-              <SectionCard
-                title={selectedMilestone.title}
-                description={`${milestoneSprints.length} sprint(s)`}
-              >
-                {milestoneSprints.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No sprints under this milestone yet. Suggest or create one.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {milestoneSprints.map((s) => {
-                      const open = openSprintId === s.id;
-                      const sprintTasks = tasksForSprint(s.id);
-                      return (
-                        <li
-                          key={s.id}
-                          className="overflow-hidden rounded-md border border-border"
+            ) : (
+              <ul className="divide-y divide-border">
+                {milestoneSprints.map((s) => {
+                  const open = openSprintId === s.id;
+                  const editing = editingSprintId === s.id;
+                  const sprintTasks = tasksForSprint(s.id);
+                  const done = sprintTasks.filter(
+                    (t) => t.status === "done"
+                  ).length;
+
+                  return (
+                    <li key={s.id}>
+                      <div
+                        className={cn(
+                          "flex w-full items-center gap-2 px-3.5 py-2.5",
+                          open && "bg-sky-500/[0.04]"
+                        )}
+                      >
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
+                          onClick={() =>
+                            setOpenSprintId((prev) =>
+                              prev === s.id ? null : s.id
+                            )
+                          }
+                          aria-expanded={open}
                         >
-                          <button
-                            type="button"
-                            className={cn(
-                              "flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/40",
-                              open && "bg-sky-500/[0.06]"
-                            )}
-                            onClick={() =>
-                              setOpenSprintId((prev) =>
-                                prev === s.id ? null : s.id
-                              )
-                            }
-                          >
-                            {open ? (
-                              <ChevronDown className="size-4 shrink-0 text-sky-700" />
-                            ) : (
-                              <ChevronRight className="size-4 shrink-0 text-sky-700" />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-semibold">
-                                  #{s.sprintNumber} {s.name}
-                                </span>
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] capitalize"
-                                >
-                                  {s.planStatus}
-                                </Badge>
-                                <Badge
-                                  variant="secondary"
-                                  className="text-[10px] capitalize"
-                                >
-                                  {s.status}
-                                </Badge>
-                              </div>
-                              <p className="text-xs text-muted-foreground">
-                                {sprintTasks.length} task
-                                {sprintTasks.length === 1 ? "" : "s"}
-                                {s.startDate || s.endDate
-                                  ? ` · ${s.startDate ? formatShortDate(s.startDate) : "?"} → ${
-                                      s.endDate
-                                        ? formatShortDate(s.endDate)
-                                        : "?"
-                                    }`
-                                  : ""}
-                              </p>
-                            </div>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              disabled={Boolean(busy)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onDelete(s.id);
-                              }}
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </button>
-
                           {open ? (
-                            <div className="space-y-3 border-t border-border bg-muted/10 px-3 py-3">
-                              <div className="grid gap-2 sm:grid-cols-2">
-                                <label className="grid gap-1 text-xs sm:col-span-2">
-                                  Name
-                                  <Input
-                                    value={s.name}
-                                    onChange={(e) =>
-                                      patchSprint(s.id, {
-                                        name: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </label>
-                                <label className="grid gap-1 text-xs sm:col-span-2">
-                                  Description
-                                  <Textarea
-                                    rows={2}
-                                    value={s.description}
-                                    onChange={(e) =>
-                                      patchSprint(s.id, {
-                                        description: e.target.value,
-                                      })
-                                    }
-                                  />
-                                </label>
-                                <label className="grid gap-1 text-xs">
-                                  Start
-                                  <Input
-                                    type="date"
-                                    value={s.startDate ?? ""}
-                                    onChange={(e) =>
-                                      patchSprint(s.id, {
-                                        startDate: e.target.value || null,
-                                      })
-                                    }
-                                  />
-                                </label>
-                                <label className="grid gap-1 text-xs">
-                                  End
-                                  <Input
-                                    type="date"
-                                    value={s.endDate ?? ""}
-                                    onChange={(e) =>
-                                      patchSprint(s.id, {
-                                        endDate: e.target.value || null,
-                                      })
-                                    }
-                                  />
-                                </label>
-                              </div>
-                              <Button
-                                size="sm"
-                                disabled={Boolean(busy)}
-                                onClick={() => void onSaveSprint(s)}
+                            <ChevronDown className="size-4 shrink-0 text-sky-700" />
+                          ) : (
+                            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-semibold">
+                                #{s.sprintNumber}{" "}
+                                {s.name.replace(/^Sprint:\s*/i, "")}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] capitalize"
                               >
-                                Save sprint
-                              </Button>
+                                {s.planStatus}
+                              </Badge>
+                            </div>
+                            <p className="text-[11px] tabular-nums text-muted-foreground">
+                              {done}/{sprintTasks.length} done
+                              {s.startDate || s.endDate
+                                ? ` · ${s.startDate ? formatShortDate(s.startDate) : "—"} → ${
+                                    s.endDate
+                                      ? formatShortDate(s.endDate)
+                                      : "—"
+                                  }`
+                                : ""}
+                            </p>
+                          </div>
+                        </button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          title="Edit sprint"
+                          onClick={() => {
+                            setOpenSprintId(s.id);
+                            setEditingSprintId((prev) =>
+                              prev === s.id ? null : s.id
+                            );
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={Boolean(busy)}
+                          onClick={() => void onDelete(s.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
 
-                              <div>
-                                <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                                  Tasks
-                                </p>
-                                <ul className="divide-y divide-border rounded-md border border-border bg-card">
-                                  {sprintTasks.map((t) => (
-                                    <li
-                                      key={t.id}
-                                      className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
-                                    >
-                                      <span className="line-clamp-1">
-                                        {t.title}
-                                      </span>
-                                      <Button
-                                        size="xs"
-                                        variant="outline"
-                                        disabled={Boolean(busy)}
-                                        onClick={() => void onMoveTask(t, null)}
-                                      >
-                                        Unlink
-                                      </Button>
-                                    </li>
-                                  ))}
-                                  {sprintTasks.length === 0 ? (
-                                    <li className="px-3 py-3 text-sm text-muted-foreground">
-                                      No tasks in this sprint.
-                                    </li>
-                                  ) : null}
-                                </ul>
+                      {open ? (
+                        <div className="border-t border-border bg-muted/10 px-3.5 py-3">
+                          {editing ? (
+                            <div className="mb-3 grid gap-2 rounded-md border border-border bg-card p-3 sm:grid-cols-2">
+                              <label className="grid gap-1 text-xs sm:col-span-2">
+                                Name
+                                <Input
+                                  value={s.name}
+                                  onChange={(e) =>
+                                    patchSprint(s.id, {
+                                      name: e.target.value,
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label className="grid gap-1 text-xs sm:col-span-2">
+                                Description
+                                <Textarea
+                                  rows={2}
+                                  value={s.description}
+                                  onChange={(e) =>
+                                    patchSprint(s.id, {
+                                      description: e.target.value,
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label className="grid gap-1 text-xs">
+                                Start
+                                <Input
+                                  type="date"
+                                  value={s.startDate ?? ""}
+                                  onChange={(e) =>
+                                    patchSprint(s.id, {
+                                      startDate: e.target.value || null,
+                                    })
+                                  }
+                                />
+                              </label>
+                              <label className="grid gap-1 text-xs">
+                                End
+                                <Input
+                                  type="date"
+                                  value={s.endDate ?? ""}
+                                  onChange={(e) =>
+                                    patchSprint(s.id, {
+                                      endDate: e.target.value || null,
+                                    })
+                                  }
+                                />
+                              </label>
+                              <div className="flex gap-2 sm:col-span-2">
+                                <Button
+                                  size="sm"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => void onSaveSprint(s)}
+                                >
+                                  Save
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setEditingSprintId(null)}
+                                >
+                                  Cancel
+                                </Button>
                               </div>
                             </div>
                           ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </SectionCard>
 
-              {unassigned.length > 0 && openSprintId ? (
-                <SectionCard title="Unassigned tasks (this milestone)">
-                  <ul className="space-y-2">
-                    {unassigned.map((t) => (
-                      <li
-                        key={t.id}
-                        className="flex items-center justify-between gap-2 text-sm"
-                      >
-                        <span className="line-clamp-1">{t.title}</span>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={Boolean(busy)}
-                          onClick={() => void onMoveTask(t, openSprintId)}
-                        >
-                          Move to open sprint
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                </SectionCard>
-              ) : null}
+                          <ul className="divide-y divide-border overflow-hidden rounded-md border border-border bg-card">
+                            {sprintTasks.map((t) => (
+                              <li
+                                key={t.id}
+                                className="flex items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm">{t.title}</p>
+                                  {t.assigneeName ? (
+                                    <p className="truncate text-[11px] text-muted-foreground">
+                                      {t.assigneeName}
+                                    </p>
+                                  ) : null}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <TaskStatusBadge status={t.status} />
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={Boolean(busy)}
+                                    onClick={() => void onMoveTask(t, null)}
+                                  >
+                                    Unlink
+                                  </Button>
+                                </div>
+                              </li>
+                            ))}
+                            {sprintTasks.length === 0 ? (
+                              <li className="px-3 py-4 text-center text-sm text-muted-foreground">
+                                No tasks in this sprint.
+                              </li>
+                            ) : null}
+                          </ul>
 
-              <SectionCard title="Add sprint">
-                <div className="grid gap-3 sm:grid-cols-2">
+                          {unassigned.length > 0 ? (
+                            <div className="mt-3">
+                              <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                Unassigned · this milestone
+                              </p>
+                              <ul className="space-y-1">
+                                {unassigned.map((t) => (
+                                  <li
+                                    key={t.id}
+                                    className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border px-2.5 py-1.5 text-sm"
+                                  >
+                                    <span className="line-clamp-1">
+                                      {t.title}
+                                    </span>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      disabled={Boolean(busy)}
+                                      onClick={() => void onMoveTask(t, s.id)}
+                                    >
+                                      Add
+                                    </Button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {showAdd ? (
+              <div className="border-t border-border px-3.5 py-3">
+                <div className="grid gap-2 sm:grid-cols-2">
                   <label className="grid gap-1 text-xs sm:col-span-2">
                     Name
                     <Input
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
-                      placeholder={`Sprint under ${selectedMilestone.title}`}
-                    />
-                  </label>
-                  <label className="grid gap-1 text-xs sm:col-span-2">
-                    Description
-                    <Textarea
-                      rows={2}
-                      value={draftDesc}
-                      onChange={(e) => setDraftDesc(e.target.value)}
+                      placeholder="Sprint name"
+                      autoFocus
                     />
                   </label>
                   <label className="grid gap-1 text-xs">
@@ -572,21 +596,36 @@ export function ProjectSprintPanel({
                       onChange={(e) => setDraftEnd(e.target.value)}
                     />
                   </label>
-                  <div className="sm:col-span-2">
+                  <label className="grid gap-1 text-xs sm:col-span-2">
+                    Description
+                    <Textarea
+                      rows={2}
+                      value={draftDesc}
+                      onChange={(e) => setDraftDesc(e.target.value)}
+                    />
+                  </label>
+                  <div className="flex gap-2 sm:col-span-2">
                     <Button
                       size="sm"
                       disabled={Boolean(busy)}
                       onClick={() => void onCreate()}
                     >
                       <Plus className="size-3.5" />
-                      Add sprint
+                      Create
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShowAdd(false)}
+                    >
+                      Cancel
                     </Button>
                   </div>
                 </div>
-              </SectionCard>
-            </>
-          )}
-        </div>
+              </div>
+            ) : null}
+          </SectionCard>
+        )}
       </div>
     </div>
   );
