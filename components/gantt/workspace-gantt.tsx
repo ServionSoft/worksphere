@@ -321,15 +321,6 @@ export function WorkspaceGantt({
       }
       if (!singleProject && collapsedProjects.has(project.id)) continue;
 
-      const datedSprints = projectSprints.get(project.id) ?? [];
-      if (datedSprints.length > 0) {
-        out.push({
-          kind: "sprints",
-          key: `sprints-${project.id}`,
-          projectId: project.id,
-        });
-      }
-
       const projectMilestones = milestones
         .filter((m) => m.projectId === project.id)
         .sort(
@@ -853,43 +844,39 @@ export function WorkspaceGantt({
               if (row.kind === "milestone") {
                 const open = !collapsedMilestones.has(row.milestoneId);
                 return (
-                  <div
+                  <button
                     key={row.key}
-                    className="flex items-center gap-1 border-b border-border bg-muted/10 px-2"
+                    type="button"
+                    className="flex w-full items-center gap-1 border-b border-border border-l-4 border-l-amber-500 bg-muted/10 px-2 text-left hover:bg-muted/30"
                     style={{ height: ROW_H }}
+                    onClick={() => {
+                      if (row.hasChildren) toggleMilestone(row.milestoneId);
+                      else onOpenMilestone?.(row.milestoneId);
+                    }}
+                    onDoubleClick={() => onOpenMilestone?.(row.milestoneId)}
+                    aria-expanded={open}
                   >
                     {row.hasChildren ? (
-                      <button
-                        type="button"
-                        className="rounded p-0.5 hover:bg-muted"
-                        onClick={() => toggleMilestone(row.milestoneId)}
-                        aria-label={open ? "Collapse phase" : "Expand phase"}
-                      >
-                        {open ? (
-                          <ChevronDown className="size-3.5 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="size-3.5 text-muted-foreground" />
-                        )}
-                      </button>
+                      open ? (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                      )
                     ) : (
                       <span className="size-3.5" />
                     )}
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left hover:opacity-80"
-                      onClick={() => onOpenMilestone?.(row.milestoneId)}
-                    >
+                    <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold">
                         {row.title}
                       </p>
                       <p className="text-[10px] text-muted-foreground tabular-nums">
-                        Phase
+                        Milestone
                         {row.dueDate
                           ? ` · ${formatShortDate(row.dueDate)}`
                           : ""}
                       </p>
-                    </button>
-                  </div>
+                    </div>
+                  </button>
                 );
               }
               if (row.kind === "sprint-group") {
@@ -1272,15 +1259,12 @@ export function WorkspaceGantt({
 
       {activeSprintId ? (
         <p className="text-xs text-sky-800">
-          Filtering highlight:{" "}
+          Highlighting{" "}
           <span className="font-medium">
-            {sprintById.get(activeSprintId)?.name ?? "Sprint"}
-          </span>{" "}
-          — click the sprint pill again to clear.
-        </p>
-      ) : datedSprintList.length > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Click a sprint band to highlight linked tasks (`sprintId`).
+            {sprintById.get(activeSprintId)?.name ?? "sprint"}
+          </span>
+          {" · "}
+          click sprint again to clear
         </p>
       ) : null}
     </div>

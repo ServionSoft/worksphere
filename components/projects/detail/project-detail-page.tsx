@@ -415,10 +415,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           </div>
 
           {activeWorkView === "milestones" ? (
-            <div className="space-y-4">
-              <ProjectMilestones projectId={project.id} />
-              <ProductionPlanStudio project={project} sections="milestones" />
-            </div>
+            <ProjectMilestones projectId={project.id} />
           ) : null}
           {activeWorkView === "sprints" ? (
             <ProductionPlanStudio project={project} sections="sprints" />

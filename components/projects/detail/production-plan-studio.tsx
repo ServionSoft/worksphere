@@ -25,6 +25,7 @@ import {
   generateApiAllProjectTasks,
   generateApiMilestones,
   generateApiMilestoneTasks,
+  generateApiSprints,
   reorderApiMilestones,
   reorderApiPlanTasks,
 } from "@/lib/api/workspace-api";
@@ -197,6 +198,28 @@ export function ProductionPlanStudio({
     }
   }
 
+  async function ensureSprintsLinked() {
+    if (!workspace?.id || !isApiDataSource()) return;
+    try {
+      const result = await generateApiSprints(workspace.id, project.id, {
+        mode: "append",
+        persist: true,
+      });
+      if (result.sprints.length > 0) {
+        toast.message(
+          `Linked ${result.sprints.length} sprint(s) under milestones`
+        );
+      }
+    } catch (e) {
+      // Baseline may be missing — tasks still succeed; sprints can be suggested later
+      toast.message(
+        e instanceof Error
+          ? `Tasks ready — sprints: ${e.message}`
+          : "Tasks ready — generate sprints from the Sprints tab when baseline is set"
+      );
+    }
+  }
+
   async function runGenerateTasks(
     milestoneId: string,
     mode: "skip_if_present" | "replace_unedited"
@@ -238,15 +261,22 @@ export function ProductionPlanStudio({
         toast.message("Skipped — AI tasks already exist", {
           description: "Confirm regenerate to replace unedited AI tasks.",
         });
+        await ensureSprintsLinked();
+        await refresh();
         return;
       }
       setProgress({
-        label: `Tasks generated (${result.createdCount ?? result.tasks?.length ?? 0})`,
+        label: `Tasks generated (${result.createdCount ?? result.tasks?.length ?? 0}) — linking sprints…`,
         tone: "ok",
       });
       toast.success(
         `Generated ${result.createdCount ?? result.tasks?.length ?? 0} task row(s)`
       );
+      await ensureSprintsLinked();
+      setProgress({
+        label: `Tasks + sprints ready (${result.createdCount ?? result.tasks?.length ?? 0} tasks)`,
+        tone: "ok",
+      });
       await refresh();
     } catch (e) {
       setProgress({
@@ -308,6 +338,16 @@ export function ProductionPlanStudio({
       toast.success("Generate All Tasks finished", {
         description: `${result.generated} generated · ${result.skipped} skipped · ${result.failed} failed`,
       });
+      setProgress({
+        label: "Linking milestone → sprint → tasks…",
+        tone: "ok",
+      });
+      await ensureSprintsLinked();
+      setProgress({
+        label: `Done — ${result.generated} task set(s), sprints linked under milestones`,
+        detail: "Plan was not approved and nothing was published.",
+        tone: errCount ? "warn" : "ok",
+      });
       await refresh();
     } catch (e) {
       setProgress({
@@ -334,6 +374,7 @@ export function ProductionPlanStudio({
       toast.success(
         `Production plan approved (v${result.project.productionPlanVersion ?? "?"})`
       );
+      await ensureSprintsLinked();
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Approve plan failed");
@@ -436,7 +477,7 @@ export function ProductionPlanStudio({
         <>
           <SectionCard
             title="Milestones"
-            description="Scope → milestones → tasks → subtasks. Review before approving. Generate All Tasks never approves or publishes."
+            description="Milestone → Sprint → Task. Generate tasks also links sprints. Never approves or publishes."
             action={
               <div className="flex flex-wrap gap-2">
                 <Badge variant="outline" className="capitalize">

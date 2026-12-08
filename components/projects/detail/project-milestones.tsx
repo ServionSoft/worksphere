@@ -46,8 +46,11 @@ import { DEMO_NOW_ISO, demoId } from "@/lib/demo-clock";
 import { formatCurrency, formatDate } from "@/lib/format";
 import {
   approveApiMilestone,
+  approveApiProductionPlan,
   fetchAiStatus,
+  generateApiAllProjectTasks,
   generateApiMilestones,
+  generateApiSprints,
   publishApiMilestone,
 } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
@@ -146,6 +149,7 @@ export function ProjectMilestones({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
   const [publishBusy, setPublishBusy] = useState(false);
   const [staged, setStaged] = useState<StagedAttachment[]>([]);
 
@@ -311,6 +315,81 @@ export function ProjectMilestones({
     }
   }
 
+  async function onApproveProductionPlan() {
+    if (!isApiDataSource() || !workspace?.id) {
+      toast.message("Approve production plan requires API mode");
+      return;
+    }
+    setPlanBusy(true);
+    try {
+      const result = await approveApiProductionPlan(workspace.id, projectId);
+      toast.success(
+        `Production plan approved (v${result.project.productionPlanVersion ?? "?"})`
+      );
+      try {
+        await generateApiSprints(workspace.id, projectId, {
+          mode: "append",
+          persist: true,
+        });
+      } catch {
+        /* sprints optional if baseline missing */
+      }
+      reload();
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Approve production plan failed"
+      );
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  async function onGenerateAllTasks() {
+    if (!isApiDataSource() || !workspace?.id) {
+      toast.message("Generate tasks requires API mode");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Generate AI tasks for milestones missing tasks, then link sprints?"
+      )
+    ) {
+      return;
+    }
+    setPlanBusy(true);
+    try {
+      const status = await fetchAiStatus();
+      if (
+        status.taskGeneration !== "available" &&
+        status.milestoneGeneration !== "available"
+      ) {
+        toast.error("AI unavailable");
+        return;
+      }
+      const result = await generateApiAllProjectTasks(
+        workspace.id,
+        projectId,
+        { mode: "skip_if_present" }
+      );
+      toast.success("Tasks generated", {
+        description: `${result.generated} generated · ${result.skipped} skipped · ${result.failed} failed`,
+      });
+      try {
+        await generateApiSprints(workspace.id, projectId, {
+          mode: "append",
+          persist: true,
+        });
+      } catch {
+        /* optional */
+      }
+      reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Generate tasks failed");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
   async function onGenerateAi() {
     if (!workspace?.id) return;
     setAiBusy(true);
@@ -366,7 +445,7 @@ export function ProjectMilestones({
             <Button
               size="sm"
               variant="outline"
-              disabled={aiBusy}
+              disabled={aiBusy || planBusy}
               onClick={() => void onGenerateAi()}
             >
               {aiBusy ? (
@@ -374,8 +453,42 @@ export function ProjectMilestones({
               ) : (
                 <Sparkles data-icon="inline-start" />
               )}
-              {sheetLayout ? "Generate" : "Generate from scope"}
+              {sheetLayout ? "Generate" : "Generate"}
             </Button>
+            {!sheetLayout ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={planBusy || items.length === 0}
+                  onClick={() => void onGenerateAllTasks()}
+                >
+                  {planBusy ? (
+                    <Loader2 className="animate-spin" data-icon="inline-start" />
+                  ) : (
+                    <Sparkles data-icon="inline-start" />
+                  )}
+                  Generate tasks
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    planBusy ||
+                    items.length === 0 ||
+                    project?.productionPlanStatus === "approved"
+                  }
+                  onClick={() => void onApproveProductionPlan()}
+                >
+                  {planBusy ? (
+                    <Loader2 className="animate-spin" data-icon="inline-start" />
+                  ) : (
+                    <CheckCircle2 data-icon="inline-start" />
+                  )}
+                  Approve plan
+                </Button>
+              </>
+            ) : null}
             <Button size="sm" onClick={openCreate}>
               <Plus data-icon="inline-start" />
               Add
@@ -388,14 +501,12 @@ export function ProjectMilestones({
         project?.productionPlanStatus &&
         project.productionPlanStatus !== "approved" ? (
           <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-sm text-amber-950 dark:text-amber-100">
-            Marketplace publish needs an approved production plan.{" "}
-            <Link
-              href={`/projects/${projectId}?tab=work&view=milestones`}
-              className="font-medium underline underline-offset-2"
-            >
-              Open Work → Milestones
-            </Link>{" "}
-            and click Approve after all milestones are approved.
+            Plan status:{" "}
+            <span className="font-medium capitalize">
+              {project.productionPlanStatus}
+            </span>
+            . Approve milestones, then click Approve plan before marketplace
+            publish.
           </div>
         ) : null}
         {items.length === 0 ? (
