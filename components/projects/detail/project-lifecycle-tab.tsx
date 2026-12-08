@@ -439,7 +439,7 @@ function PhasePlan({
             size="xs"
             variant="ghost"
             render={
-              <Link href={`/projects/${project.id}?tab=work&view=tasks`} />
+              <Link href={`/projects/${project.id}?tab=work&view=board`} />
             }
             nativeButton={false}
           >

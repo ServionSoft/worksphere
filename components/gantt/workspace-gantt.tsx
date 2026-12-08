@@ -25,11 +25,33 @@ import {
   type GanttZoom,
 } from "@/components/gantt/gantt-scale";
 
-const LEFT_W = 280;
+const LEFT_W_COMPACT = 280;
+const COL_TASK = 200;
+const COL_ASSIGNED = 110;
+const COL_PROGRESS = 72;
+const COL_START = 78;
+const COL_END = 78;
+const LEFT_W_SCHEDULE =
+  COL_TASK + COL_ASSIGNED + COL_PROGRESS + COL_START + COL_END;
 const ROW_H = 40;
 const SPRINT_ROW_H = 44;
 const HEADER_H = 36;
 const BAR_H = 22;
+
+function progressFromStatus(status: Task["status"]): number {
+  switch (status) {
+    case "done":
+      return 100;
+    case "review":
+      return 80;
+    case "in_progress":
+      return 45;
+    case "blocked":
+      return 20;
+    default:
+      return 0;
+  }
+}
 
 const SPRINT_PILL_COLORS = [
   "bg-sky-500/90 text-white",
@@ -58,6 +80,7 @@ type Row =
       title: string;
       dueDate: string;
       status: string;
+      progress: number;
       startDate: string | null;
       endDate: string | null;
       hasChildren: boolean;
@@ -147,6 +170,8 @@ export function WorkspaceGantt({
 
   const pxPerDay = PX_PER_DAY[zoom];
   const apiMode = isApiDataSource();
+  const scheduleLayout = singleProject;
+  const leftWidth = scheduleLayout ? LEFT_W_SCHEDULE : LEFT_W_COMPACT;
 
   const taskById = useMemo(() => {
     const map = new Map<string, Task>();
@@ -377,6 +402,7 @@ export function WorkspaceGantt({
           title: m.title,
           dueDate: m.dueDate,
           status: m.status,
+          progress: m.progress ?? 0,
           startDate,
           endDate,
           hasChildren: hasGroups,
@@ -774,14 +800,38 @@ export function WorkspaceGantt({
       <div className="overflow-auto rounded-xl border border-border bg-card">
         <div
           className="grid"
-          style={{ gridTemplateColumns: `${LEFT_W}px ${chartWidth}px` }}
+          style={{ gridTemplateColumns: `${leftWidth}px ${chartWidth}px` }}
         >
-          <div
-            className="sticky left-0 z-20 border-b border-r border-border bg-muted/40 px-3 text-xs font-medium text-muted-foreground"
-            style={{ height: HEADER_H, lineHeight: `${HEADER_H}px` }}
-          >
-            Schedule
-          </div>
+          {scheduleLayout ? (
+            <div
+              className="sticky left-0 z-20 grid border-b border-r border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+              style={{
+                height: HEADER_H,
+                gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
+              }}
+            >
+              <div className="flex items-center border-r border-border/70 px-2">
+                Task
+              </div>
+              <div className="flex items-center border-r border-border/70 px-2">
+                Assigned to
+              </div>
+              <div className="flex items-center justify-end border-r border-border/70 px-2">
+                Progress
+              </div>
+              <div className="flex items-center justify-end border-r border-border/70 px-2">
+                Start
+              </div>
+              <div className="flex items-center justify-end px-2">End</div>
+            </div>
+          ) : (
+            <div
+              className="sticky left-0 z-20 border-b border-r border-border bg-muted/40 px-3 text-xs font-medium text-muted-foreground"
+              style={{ height: HEADER_H, lineHeight: `${HEADER_H}px` }}
+            >
+              Schedule
+            </div>
+          )}
           <div
             className="relative border-b border-border bg-muted/30"
             style={{ height: HEADER_H, width: chartWidth }}
@@ -843,6 +893,55 @@ export function WorkspaceGantt({
               }
               if (row.kind === "milestone") {
                 const open = !collapsedMilestones.has(row.milestoneId);
+                const chevron = row.hasChildren ? (
+                  open ? (
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                  )
+                ) : (
+                  <span className="size-3.5" />
+                );
+                if (scheduleLayout) {
+                  return (
+                    <button
+                      key={row.key}
+                      type="button"
+                      className="grid w-full border-b border-border border-l-4 border-l-amber-500 bg-amber-50/40 text-left hover:bg-amber-50/70"
+                      style={{
+                        height: ROW_H,
+                        gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
+                      }}
+                      onClick={() => {
+                        if (row.hasChildren) toggleMilestone(row.milestoneId);
+                        else onOpenMilestone?.(row.milestoneId);
+                      }}
+                      onDoubleClick={() => onOpenMilestone?.(row.milestoneId)}
+                      aria-expanded={open}
+                    >
+                      <div className="flex min-w-0 items-center gap-1 border-r border-border/60 px-2">
+                        {chevron}
+                        <span className="truncate text-xs font-semibold">
+                          {row.title}
+                        </span>
+                      </div>
+                      <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
+                        —
+                      </div>
+                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
+                        {Math.round(row.progress)}%
+                      </div>
+                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.startDate ? formatShortDate(row.startDate) : "—"}
+                      </div>
+                      <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.endDate || row.dueDate
+                          ? formatShortDate(row.endDate || row.dueDate)
+                          : "—"}
+                      </div>
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={row.key}
@@ -856,15 +955,7 @@ export function WorkspaceGantt({
                     onDoubleClick={() => onOpenMilestone?.(row.milestoneId)}
                     aria-expanded={open}
                   >
-                    {row.hasChildren ? (
-                      open ? (
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                      ) : (
-                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-                      )
-                    ) : (
-                      <span className="size-3.5" />
-                    )}
+                    {chevron}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-semibold">
                         {row.title}
@@ -883,6 +974,66 @@ export function WorkspaceGantt({
                 const open = !collapsedSprintGroups.has(row.collapseKey);
                 const linked =
                   activeSprintId != null && row.sprintId === activeSprintId;
+                if (scheduleLayout) {
+                  return (
+                    <div
+                      key={row.key}
+                      className={cn(
+                        "grid border-b border-border bg-sky-50/50",
+                        linked && "bg-sky-500/15"
+                      )}
+                      style={{
+                        height: ROW_H,
+                        gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
+                      }}
+                    >
+                      <div
+                        className="flex min-w-0 items-center gap-1 border-r border-border/60 px-2"
+                        style={{ paddingLeft: 8 + row.depth * 12 }}
+                      >
+                        <button
+                          type="button"
+                          className="rounded p-0.5 hover:bg-muted"
+                          onClick={() => toggleSprintGroup(row.collapseKey)}
+                          aria-label={
+                            open ? "Collapse sprint" : "Expand sprint"
+                          }
+                        >
+                          {open ? (
+                            <ChevronDown className="size-3.5 text-sky-700" />
+                          ) : (
+                            <ChevronRight className="size-3.5 text-sky-700" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-sky-900 hover:opacity-80"
+                          onClick={() => {
+                            if (row.sprintId) {
+                              setActiveSprintId((prev) =>
+                                prev === row.sprintId ? null : row.sprintId
+                              );
+                            }
+                          }}
+                        >
+                          {row.title}
+                        </button>
+                      </div>
+                      <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
+                        {row.taskCount} task{row.taskCount === 1 ? "" : "s"}
+                      </div>
+                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs text-muted-foreground">
+                        —
+                      </div>
+                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.startDate ? formatShortDate(row.startDate) : "—"}
+                      </div>
+                      <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
+                        {row.endDate ? formatShortDate(row.endDate) : "—"}
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <div
                     key={row.key}
@@ -934,6 +1085,67 @@ export function WorkspaceGantt({
               const task = displayTask(row.task);
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
+              const progress = progressFromStatus(task.status);
+              if (scheduleLayout) {
+                return (
+                  <div
+                    key={row.key}
+                    className={cn(
+                      "grid border-b border-border",
+                      linked && "bg-sky-500/10"
+                    )}
+                    style={{
+                      height: ROW_H,
+                      gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
+                    }}
+                  >
+                    <div
+                      className="flex min-w-0 items-center gap-1 border-r border-border/60 px-2"
+                      style={{ paddingLeft: 8 + row.depth * 12 }}
+                    >
+                      {row.hasChildren ? (
+                        <button
+                          type="button"
+                          className="rounded p-0.5 hover:bg-muted"
+                          onClick={() => toggleTask(task.id)}
+                          aria-label={
+                            expandedTasks.has(task.id) ? "Collapse" : "Expand"
+                          }
+                        >
+                          {expandedTasks.has(task.id) ? (
+                            <ChevronDown className="size-3.5 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="size-3.5 text-muted-foreground" />
+                          )}
+                        </button>
+                      ) : (
+                        <span className="size-3.5 shrink-0" />
+                      )}
+                      <button
+                        type="button"
+                        className="min-w-0 flex-1 truncate text-left text-xs font-medium hover:opacity-80"
+                        onClick={() => onOpenTask?.(task.id)}
+                      >
+                        {task.title}
+                      </button>
+                    </div>
+                    <div className="flex items-center border-r border-border/60 px-2">
+                      <span className="truncate text-xs text-muted-foreground">
+                        {task.assigneeName || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
+                      {progress}%
+                    </div>
+                    <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
+                      {formatShortDate(task.startDate)}
+                    </div>
+                    <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
+                      {formatShortDate(task.dueDate)}
+                    </div>
+                  </div>
+                );
+              }
               return (
                 <div
                   key={row.key}
@@ -1146,6 +1358,7 @@ export function WorkspaceGantt({
               if (row.kind === "milestone") {
                 const start = row.startDate;
                 const end = row.endDate || row.dueDate;
+                const fill = Math.max(0, Math.min(100, row.progress));
                 return (
                   <div
                     key={row.key}
@@ -1154,14 +1367,18 @@ export function WorkspaceGantt({
                   >
                     {start && end ? (
                       <div
-                        className="absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-amber-500/80 px-1.5 text-[10px] font-semibold text-white shadow-sm"
+                        className="absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-amber-200 shadow-sm"
                         style={{
                           ...barGeometry(start, end),
                           height: BAR_H,
                         }}
-                        title={`${row.title}`}
+                        title={`${row.title} · ${Math.round(fill)}%`}
                       >
-                        <span className="pointer-events-none truncate">
+                        <div
+                          className="absolute inset-y-0 left-0 bg-amber-500"
+                          style={{ width: `${fill}%` }}
+                        />
+                        <span className="relative z-[1] truncate px-1.5 text-[10px] font-semibold text-amber-950">
                           {row.title}
                         </span>
                       </div>
@@ -1183,6 +1400,7 @@ export function WorkspaceGantt({
               const canDrag = interactive && !savingId;
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
+              const progress = progressFromStatus(task.status);
               const outsideSprint =
                 row.sprintId &&
                 (() => {
@@ -1204,8 +1422,7 @@ export function WorkspaceGantt({
                 >
                   <div
                     className={cn(
-                      "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md px-1.5 text-[10px] font-medium text-white shadow-sm",
-                      statusColors[task.status],
+                      "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-slate-200 shadow-sm",
                       canDrag ? "cursor-grab active:cursor-grabbing" : "",
                       savingId === task.id ? "opacity-70" : "",
                       drag?.taskId === task.id
@@ -1215,7 +1432,7 @@ export function WorkspaceGantt({
                       outsideSprint && "ring-1 ring-amber-400"
                     )}
                     style={{ left, width, height: BAR_H }}
-                    title={`${task.title} (${task.status})${
+                    title={`${task.title} · ${progress}% (${task.status})${
                       outsideSprint ? " · outside sprint dates" : ""
                     }`}
                     onPointerDown={
@@ -1224,20 +1441,32 @@ export function WorkspaceGantt({
                         : undefined
                     }
                   >
+                    <div
+                      className={cn(
+                        "absolute inset-y-0 left-0",
+                        statusColors[task.status]
+                      )}
+                      style={{ width: `${progress}%` }}
+                    />
                     {canDrag ? (
                       <span
-                        className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+                        className="absolute inset-y-0 left-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
                         onPointerDown={(e) =>
                           startDrag(e, row.task, "resize-start")
                         }
                       />
                     ) : null}
-                    <span className="pointer-events-none truncate leading-[22px]">
+                    <span
+                      className={cn(
+                        "relative z-[1] truncate px-1.5 text-[10px] font-medium leading-[22px]",
+                        progress >= 55 ? "text-white" : "text-slate-700"
+                      )}
+                    >
                       {task.assigneeName?.split(" ")[0] || task.title}
                     </span>
                     {canDrag ? (
                       <span
-                        className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/30"
+                        className="absolute inset-y-0 right-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
                         onPointerDown={(e) =>
                           startDrag(e, row.task, "resize-end")
                         }
@@ -1245,7 +1474,7 @@ export function WorkspaceGantt({
                     ) : null}
                     {outsideSprint ? (
                       <span
-                        className="pointer-events-none absolute -right-1 -top-1 size-2 rounded-full bg-amber-400"
+                        className="pointer-events-none absolute -right-1 -top-1 z-[2] size-2 rounded-full bg-amber-400"
                         title="Dates outside sprint"
                       />
                     ) : null}

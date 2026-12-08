@@ -24,7 +24,6 @@ import { ProjectHomeTab } from "@/components/projects/detail/project-home-tab";
 import { ProjectLifecycleTab } from "@/components/projects/detail/project-lifecycle-tab";
 import { ProjectStoryTab } from "@/components/projects/detail/project-story-tab";
 import { ProjectKanban } from "@/components/projects/detail/project-kanban";
-import { ProjectTaskTable } from "@/components/projects/detail/project-task-table";
 import { ProjectGantt } from "@/components/projects/detail/project-gantt";
 import { ProjectMilestones } from "@/components/projects/detail/project-milestones";
 import { ProjectScopeTab } from "@/components/projects/detail/project-scope-tab";
@@ -74,9 +73,7 @@ const WORK_VIEWS = [
   { value: "milestones", label: "Milestones" },
   { value: "sprints", label: "Sprints" },
   { value: "board", label: "Board" },
-  { value: "tasks", label: "Tasks" },
   { value: "timeline", label: "Timeline" },
-  { value: "story", label: "Full story" },
 ] as const;
 
 const MORE_VIEWS = [
@@ -85,12 +82,13 @@ const MORE_VIEWS = [
   { value: "onboarding", label: "Onboarding" },
   { value: "activity", label: "Activity" },
   { value: "notes", label: "Raw scope notes" },
+  { value: "story", label: "Full story" },
 ] as const;
 
 /** Legacy deep-links still resolve so old URLs keep working. */
 const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   overview: { tab: "home" },
-  story: { tab: "work", view: "story" },
+  story: { tab: "more", view: "story" },
   scope: { tab: "more", view: "notes" },
   proposal: { tab: "agreement" },
   documents: { tab: "more", view: "documents" },
@@ -103,7 +101,7 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   resources: { tab: "team" },
   timeline: { tab: "work", view: "timeline" },
   board: { tab: "work", view: "board" },
-  tasks: { tab: "work", view: "tasks" },
+  tasks: { tab: "work", view: "board" },
   finance: { tab: "money" },
   activity: { tab: "more", view: "activity" },
   home: { tab: "home" },
@@ -113,6 +111,12 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   team: { tab: "team" },
   money: { tab: "money" },
   more: { tab: "more" },
+};
+
+/** Old Work sub-views remapped after Tasks / Full story were removed. */
+const WORK_VIEW_ALIASES: Record<string, string> = {
+  plan: "milestones",
+  tasks: "board",
 };
 
 /** @deprecated use PROJECT_PRIMARY_TABS — kept for any imports expecting old export */
@@ -173,7 +177,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     setTab(next.tab);
     if (next.tab === "work") {
       const raw = viewFromQuery || next.view || "milestones";
-      const v = raw === "plan" ? "milestones" : raw;
+      if (raw === "story") {
+        setMountedTab("more");
+        setTab("more");
+        setMoreView("story");
+        return;
+      }
+      const v = WORK_VIEW_ALIASES[raw] ?? raw;
       if (WORK_VIEWS.some((w) => w.value === v)) setWorkView(v);
     }
     if (next.tab === "more") {
@@ -247,16 +257,14 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
       milestoneId: null,
       order: projectTasks.filter((t) => !t.parentId).length + 1,
     });
-    goTab("work", "tasks");
+    goTab("work", "board");
     toast.success("Task created");
   }
 
-  const activeWorkView =
-    workView === "plan"
-      ? "milestones"
-      : WORK_VIEWS.some((w) => w.value === workView)
-        ? workView
-        : "milestones";
+  const resolvedWorkView = WORK_VIEW_ALIASES[workView] ?? workView;
+  const activeWorkView = WORK_VIEWS.some((w) => w.value === resolvedWorkView)
+    ? resolvedWorkView
+    : "milestones";
   const activeMoreView =
     MORE_VIEWS.some((m) => m.value === moreView) ? moreView : "approvals";
 
@@ -426,12 +434,6 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               onOpenTask={openTaskDetail}
             />
           ) : null}
-          {activeWorkView === "tasks" ? (
-            <ProjectTaskTable
-              project={project}
-              onOpenTask={openTaskDetail}
-            />
-          ) : null}
           {activeWorkView === "timeline" ? (
             <ProjectGantt
               project={project}
@@ -439,13 +441,6 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               interactive
               onOpenTask={openTaskDetail}
               onOpenMilestone={openMilestoneDetail}
-            />
-          ) : null}
-          {activeWorkView === "story" ? (
-            <ProjectStoryTab
-              project={project}
-              tasks={projectTasks}
-              milestones={projectMilestones}
             />
           ) : null}
         </TabsContent>
@@ -508,6 +503,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <SectionCard title="Raw scope notes">
               <ProjectScopeTab project={project} />
             </SectionCard>
+          ) : null}
+          {activeMoreView === "story" ? (
+            <ProjectStoryTab
+              project={project}
+              tasks={projectTasks}
+              milestones={projectMilestones}
+            />
           ) : null}
         </TabsContent>
       </Tabs>
