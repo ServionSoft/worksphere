@@ -21,6 +21,7 @@ import {
 import { ProjectStatusBadge } from "@/components/shared/status-badge";
 import { PriorityBadge } from "@/components/shared/priority-badge";
 import { ProjectHomeTab } from "@/components/projects/detail/project-home-tab";
+import { ProjectLifecycleTab } from "@/components/projects/detail/project-lifecycle-tab";
 import { ProjectStoryTab } from "@/components/projects/detail/project-story-tab";
 import { ProjectKanban } from "@/components/projects/detail/project-kanban";
 import { ProjectTaskTable } from "@/components/projects/detail/project-task-table";
@@ -57,6 +58,7 @@ interface ProjectDetailPageProps {
 export const PROJECT_PRIMARY_TABS = [
   { value: "home", label: "Home" },
   { value: "agreement", label: "Client agreement" },
+  { value: "lifecycle", label: "Lifecycle" },
   { value: "work", label: "Work" },
   { value: "team", label: "Team" },
   { value: "money", label: "Money" },
@@ -64,7 +66,8 @@ export const PROJECT_PRIMARY_TABS = [
 ] as const;
 
 const WORK_VIEWS = [
-  { value: "plan", label: "Plan" },
+  { value: "milestones", label: "Milestones" },
+  { value: "sprints", label: "Sprints" },
   { value: "board", label: "Board" },
   { value: "tasks", label: "Tasks" },
   { value: "timeline", label: "Timeline" },
@@ -88,8 +91,10 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   documents: { tab: "more", view: "documents" },
   approvals: { tab: "more", view: "approvals" },
   onboarding: { tab: "more", view: "onboarding" },
-  "production-plan": { tab: "work", view: "plan" },
-  milestones: { tab: "work", view: "plan" },
+  "production-plan": { tab: "work", view: "milestones" },
+  plan: { tab: "work", view: "milestones" },
+  milestones: { tab: "work", view: "milestones" },
+  sprints: { tab: "work", view: "sprints" },
   resources: { tab: "team" },
   timeline: { tab: "work", view: "timeline" },
   board: { tab: "work", view: "board" },
@@ -98,6 +103,7 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   activity: { tab: "more", view: "activity" },
   home: { tab: "home" },
   agreement: { tab: "agreement" },
+  lifecycle: { tab: "lifecycle" },
   work: { tab: "work" },
   team: { tab: "team" },
   money: { tab: "money" },
@@ -136,7 +142,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   );
   const [workView, setWorkView] = useLocalStorage(
     `worksphere.project.${projectId}.workView`,
-    "plan"
+    "milestones"
   );
   const [moreView, setMoreView] = useLocalStorage(
     `worksphere.project.${projectId}.moreView`,
@@ -152,10 +158,8 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     setMountedTab(next.tab);
     setTab(next.tab);
     if (next.tab === "work") {
-      const v =
-        viewFromQuery ||
-        next.view ||
-        "plan";
+      const raw = viewFromQuery || next.view || "milestones";
+      const v = raw === "plan" ? "milestones" : raw;
       if (WORK_VIEWS.some((w) => w.value === v)) setWorkView(v);
     }
     if (next.tab === "more") {
@@ -234,7 +238,11 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   }
 
   const activeWorkView =
-    WORK_VIEWS.some((w) => w.value === workView) ? workView : "plan";
+    workView === "plan"
+      ? "milestones"
+      : WORK_VIEWS.some((w) => w.value === workView)
+        ? workView
+        : "milestones";
   const activeMoreView =
     MORE_VIEWS.some((m) => m.value === moreView) ? moreView : "approvals";
 
@@ -380,13 +388,20 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <ProjectProposalStudio project={project} />
         </TabsContent>
 
+        <TabsContent value="lifecycle" className="mt-4">
+          <ProjectLifecycleTab
+            project={project}
+            milestones={projectMilestones}
+          />
+        </TabsContent>
+
         <TabsContent value="work" className="mt-4">
           <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-medium">Work</p>
               <p className="text-xs text-muted-foreground">
-                Milestones → sprints → tasks. This is how the team executes the
-                approved agreement.
+                Milestones and sprints are separate. Then board, tasks, and the
+                full delivery story.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -404,11 +419,14 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             </div>
           </div>
 
-          {activeWorkView === "plan" ? (
+          {activeWorkView === "milestones" ? (
             <div className="space-y-4">
               <ProjectMilestones projectId={project.id} />
-              <ProductionPlanStudio project={project} />
+              <ProductionPlanStudio project={project} sections="milestones" />
             </div>
+          ) : null}
+          {activeWorkView === "sprints" ? (
+            <ProductionPlanStudio project={project} sections="sprints" />
           ) : null}
           {activeWorkView === "board" ? (
             <ProjectKanban projectId={project.id} />

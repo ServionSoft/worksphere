@@ -256,7 +256,7 @@ export function ProjectMilestones({
       toast.success(
         stillSuggested
           ? "Milestone approved — approve remaining suggested milestones, then Approve production plan"
-          : "Milestone approved — if the plan is still draft, open Production Plan → Approve"
+          : "Milestone approved — if the plan is still draft, open Work → Milestones → Approve production plan"
       );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Approve failed");
@@ -279,8 +279,8 @@ export function ProjectMilestones({
       const suggestedLeft = items.some((x) => x.planStatus === "suggested");
       toast.error(
         suggestedLeft
-          ? "Approve every suggested milestone, then Approve production plan (Project → Production Plan)"
-          : "Approve the production plan before publishing (Project → Production Plan → Approve)"
+          ? "Approve every suggested milestone, then Approve production plan (Work → Milestones)"
+          : "Approve the production plan before publishing (Work → Milestones → Approve)"
       );
       return;
     }
@@ -303,7 +303,7 @@ export function ProjectMilestones({
       toast.error(msg, {
         description:
           msg.toLowerCase().includes("production plan")
-            ? "Open Project → Production Plan and click Approve production plan"
+            ? "Open Work → Milestones and click Approve production plan"
             : undefined,
       });
     } finally {
@@ -390,10 +390,10 @@ export function ProjectMilestones({
           <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-3 text-sm text-amber-950 dark:text-amber-100">
             Marketplace publish needs an approved production plan.{" "}
             <Link
-              href={`/projects/${projectId}?tab=production-plan`}
+              href={`/projects/${projectId}?tab=work&view=milestones`}
               className="font-medium underline underline-offset-2"
             >
-              Open Production Plan
+              Open Work → Milestones
             </Link>{" "}
             and click Approve after all milestones are approved.
           </div>

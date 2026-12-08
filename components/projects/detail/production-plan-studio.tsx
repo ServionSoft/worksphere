@@ -39,7 +39,18 @@ type GenProgress = {
   tone?: "ok" | "warn" | "err";
 } | null;
 
-export function ProductionPlanStudio({ project }: { project: Project }) {
+type ProductionPlanSections = "milestones" | "sprints" | "all";
+
+export function ProductionPlanStudio({
+  project,
+  sections = "all",
+}: {
+  project: Project;
+  /** Keep milestones and sprints on separate Work tabs when needed. */
+  sections?: ProductionPlanSections;
+}) {
+  const showMilestones = sections === "milestones" || sections === "all";
+  const showSprints = sections === "sprints" || sections === "all";
   const {
     milestones,
     tasks,
@@ -421,418 +432,459 @@ export function ProductionPlanStudio({ project }: { project: Project }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionCard
-        title="Production Plan Studio"
-        description="Scope → milestones → tasks → subtasks. Review the full hierarchy before approving. Generate All Tasks never approves or publishes."
-        action={
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="outline" className="capitalize">
-              Plan: {planStatus}
-              {project.productionPlanVersion
-                ? ` · v${project.productionPlanVersion}`
-                : ""}
-            </Badge>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={Boolean(busy)}
-              onClick={() => void onGenerate("append")}
-            >
-              {busy === "generate" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="size-3.5" />
-              )}
-              Generate milestones
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={Boolean(busy) || planMilestones.length === 0}
-              onClick={() => void onGenerateAllTasks("skip_if_present")}
-            >
-              {busy === "generate-all-tasks" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="size-3.5" />
-              )}
-              Generate All Tasks
-            </Button>
-            <Button
-              size="sm"
-              disabled={Boolean(busy) || planMilestones.length === 0}
-              onClick={() => void onApprovePlan()}
-            >
-              {busy === "approve" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : null}
-              Approve production plan
-            </Button>
-          </div>
-        }
-      >
-        {project.onboardingStatus && project.onboardingStatus !== "ready" ? (
-          <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            Onboarding is {project.onboardingStatus.replace(/_/g, " ")}. Complete
-            the Onboarding tab before approving this production plan. Plan edits
-            never mutate the approved contract baseline
-            {project.activeBaselineId ? ` (${project.activeBaselineId.slice(0, 8)}…)` : ""}.
-          </p>
-        ) : project.productionPlanBaselineId || project.activeBaselineId ? (
-          <p className="mb-2 text-xs text-muted-foreground">
-            Linked to contract baseline
-            {project.productionPlanBaselineId
-              ? ` ${project.productionPlanBaselineId.slice(0, 8)}…`
-              : project.activeBaselineId
-                ? ` ${project.activeBaselineId.slice(0, 8)}… (on approve)`
-                : ""}
-            . Internal tasks and allocations stay outside the client contract.
-          </p>
-        ) : null}
-        <p className="text-sm text-muted-foreground">
-          {suggestedCount
-            ? `${suggestedCount} milestone(s) still suggested — review tasks, then approve.`
-            : planStatus === "approved"
-              ? "Plan approved. Price & publish from the Milestones tab."
-              : "Generate milestones, then Generate Tasks with AI per milestone or for the whole plan."}
-          {milestonesWithoutTasks
-            ? ` · ${milestonesWithoutTasks} milestone(s) still missing tasks.`
-            : ""}
-        </p>
-        {progress ? (
-          <p
-            className={`mt-2 rounded-lg border px-3 py-2 text-sm ${
-              progress.tone === "err"
-                ? "border-destructive/40 text-destructive"
-                : progress.tone === "warn"
-                  ? "border-amber-300 text-amber-900"
-                  : "border-border text-muted-foreground"
-            }`}
-          >
-            <span className="font-medium text-foreground">{progress.label}</span>
-            {progress.detail ? (
-              <span className="mt-0.5 block text-xs">{progress.detail}</span>
-            ) : null}
-          </p>
-        ) : null}
-      </SectionCard>
-
-      <div className="grid gap-4 lg:grid-cols-[minmax(240px,320px)_1fr]">
-        <SectionCard
-          title="Milestones"
-          description="AI vs manual labeled. Generate tasks from each row."
-          action={
-            <Button size="sm" variant="outline" onClick={() => void onAddManual()}>
-              Add
-            </Button>
-          }
-          bodyClassName="p-0"
-        >
-          <ul className="divide-y divide-border">
-            {planMilestones.map((m) => {
-              const taskCount = tasks.filter(
-                (t) => t.milestoneId === m.id && !t.parentId
-              ).length;
-              return (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    className={`flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-muted/40 ${
-                      selected?.id === m.id ? "bg-muted/60" : ""
-                    }`}
-                    onClick={() => setSelectedId(m.id)}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="line-clamp-1 text-sm font-medium">
-                        {m.title}
-                      </span>
-                      <div className="flex shrink-0 gap-1">
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] capitalize"
-                        >
-                          {m.source ?? "manual"}
-                        </Badge>
-                        {m.adminEdited ? (
-                          <Badge variant="secondary" className="text-[10px]">
-                            edited
-                          </Badge>
-                        ) : null}
-                      </div>
-                    </div>
-                    <span className="text-xs capitalize text-muted-foreground">
-                      {m.planStatus ?? "suggested"}
-                      {m.estimatedDays ? ` · ${m.estimatedDays}d` : ""}
-                      {` · ${taskCount} task${taskCount === 1 ? "" : "s"}`}
-                    </span>
-                  </button>
-                  <div className="flex flex-wrap gap-1 px-3 pb-2">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={Boolean(busy)}
-                      onClick={() =>
-                        void runGenerateTasks(m.id, "skip_if_present")
-                      }
-                    >
-                      {busy === `tasks-${m.id}` ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="size-3.5" />
-                      )}
-                      Generate Tasks with AI
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={Boolean(busy)}
-                      onClick={() => void onReorder(m.id, -1)}
-                    >
-                      <ArrowUp className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={Boolean(busy)}
-                      onClick={() => void onReorder(m.id, 1)}
-                    >
-                      <ArrowDown className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={Boolean(busy)}
-                      onClick={() => void onDuplicate(m.id)}
-                    >
-                      <Copy className="size-3.5" />
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={Boolean(busy)}
-                      onClick={() => {
-                        deleteMilestone(m.id);
-                        if (selectedId === m.id) setSelectedId(null);
-                      }}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
-                  </div>
-                </li>
-              );
-            })}
-            {planMilestones.length === 0 ? (
-              <li className="px-4 py-8 text-center text-sm text-muted-foreground">
-                No milestones in this plan yet.
-              </li>
-            ) : null}
-          </ul>
-        </SectionCard>
-
-        {selected ? (
-          <div className="flex flex-col gap-4">
-            <SectionCard
-              title="Edit milestone"
-              description={
-                selected.source === "ai" && !selected.adminEdited
-                  ? "AI suggestion — editing protects it from selective regen."
-                  : selected.adminEdited
-                    ? "Manually edited — selective AI regen preserves this row."
-                    : "Manual milestone"
-              }
-            >
-              <div className="grid gap-3">
-                <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">Title</span>
-                  <Input
-                    key={`${selected.id}-title`}
-                    defaultValue={selected.title}
-                    onBlur={(e) => {
-                      if (e.target.value.trim() !== selected.title) {
-                        saveSelected({ title: e.target.value.trim() });
-                      }
-                    }}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">Description / scope</span>
-                  <Textarea
-                    key={`${selected.id}-desc`}
-                    className="min-h-24"
-                    defaultValue={selected.description}
-                    onBlur={(e) => {
-                      if (e.target.value !== selected.description) {
-                        saveSelected({ description: e.target.value });
-                      }
-                    }}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">Acceptance criteria</span>
-                  <Textarea
-                    key={`${selected.id}-ac`}
-                    className="min-h-20"
-                    defaultValue={selected.acceptanceCriteria ?? ""}
-                    onBlur={(e) => {
-                      if (
-                        e.target.value !== (selected.acceptanceCriteria ?? "")
-                      ) {
-                        saveSelected({ acceptanceCriteria: e.target.value });
-                      }
-                    }}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    Deliverables (comma-separated)
-                  </span>
-                  <Input
-                    key={`${selected.id}-del`}
-                    defaultValue={(selected.deliverables ?? []).join(", ")}
-                    onBlur={(e) => {
-                      const next = e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean);
-                      saveSelected({ deliverables: next });
-                    }}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm">
-                  <span className="text-muted-foreground">
-                    Required skills (comma-separated)
-                  </span>
-                  <Input
-                    key={`${selected.id}-sk`}
-                    defaultValue={(selected.requiredSkills ?? []).join(", ")}
-                    onBlur={(e) => {
-                      const next = e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean);
-                      saveSelected({ requiredSkills: next });
-                    }}
-                  />
-                </label>
-                <label className="grid gap-1 text-sm sm:max-w-[12rem]">
-                  <span className="text-muted-foreground">Estimated days</span>
-                  <Input
-                    key={`${selected.id}-days`}
-                    type="number"
-                    min={1}
-                    defaultValue={selected.estimatedDays ?? ""}
-                    onBlur={(e) => {
-                      const n = Number(e.target.value);
-                      saveSelected({
-                        estimatedDays: Number.isFinite(n) && n > 0 ? n : null,
-                      });
-                    }}
-                  />
-                </label>
+      {showMilestones ? (
+        <>
+          <SectionCard
+            title="Milestones"
+            description="Scope → milestones → tasks → subtasks. Review before approving. Generate All Tasks never approves or publishes."
+            action={
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline" className="capitalize">
+                  Plan: {planStatus}
+                  {project.productionPlanVersion
+                    ? ` · v${project.productionPlanVersion}`
+                    : ""}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(busy)}
+                  onClick={() => void onGenerate("append")}
+                >
+                  {busy === "generate" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="size-3.5" />
+                  )}
+                  Generate milestones
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(busy) || planMilestones.length === 0}
+                  onClick={() => void onGenerateAllTasks("skip_if_present")}
+                >
+                  {busy === "generate-all-tasks" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="size-3.5" />
+                  )}
+                  Generate All Tasks
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={Boolean(busy) || planMilestones.length === 0}
+                  onClick={() => void onApprovePlan()}
+                >
+                  {busy === "approve" ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : null}
+                  Approve production plan
+                </Button>
               </div>
-            </SectionCard>
-
-            <SectionCard
-              title="Tasks & subtasks"
-              description="Generate from this milestone’s scope. Re-run skips duplicates unless you confirm regenerate."
-              action={
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={Boolean(busy)}
-                    onClick={() =>
-                      void runGenerateTasks(selected.id, "skip_if_present")
-                    }
-                  >
-                    {busy === `tasks-${selected.id}` ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="size-3.5" />
-                    )}
-                    Generate Tasks with AI
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={Boolean(busy)}
-                    onClick={() =>
-                      void runGenerateTasks(selected.id, "replace_unedited")
-                    }
-                  >
-                    Regenerate (keep edits)
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={Boolean(busy)}
-                    onClick={onAddTask}
-                  >
-                    <Plus className="size-3.5" />
-                    Add task
-                  </Button>
-                </div>
-              }
-            >
-              <EditableTaskList
-                tasks={selectedTasks}
-                allTasks={tasks}
-                editingTaskId={editingTaskId}
-                busy={busy}
-                onEdit={setEditingTaskId}
-                onSave={(id, patch) => {
-                  updateTask(id, patch);
-                  toast.message("Task saved");
-                  setEditingTaskId(null);
-                }}
-                onDelete={(id) => {
-                  if (!window.confirm("Delete this task?")) return;
-                  deleteTask(id);
-                }}
-                onReorder={(id, dir) => void onReorderTask(id, dir)}
-                onAddSubtask={(parent) => {
-                  const sub: Task = {
-                    id: demoId("t"),
-                    title: "New subtask",
-                    description: "",
-                    projectId: project.id,
-                    projectName: project.name,
-                    status: "todo",
-                    priority: "medium",
-                    startDate: "",
-                    dueDate: "",
-                    assigneeId: "",
-                    assigneeName: "",
-                    parentId: parent.id,
-                    dependsOn: [],
-                    milestoneId: selected.id,
-                    order: 0,
-                    source: "manual",
-                    requiresClientApproval: false,
-                  };
-                  addTask(sub);
-                  setEditingTaskId(sub.id);
-                }}
-              />
-            </SectionCard>
-          </div>
-        ) : (
-          <SectionCard title="Select a milestone">
+            }
+          >
+            {project.onboardingStatus && project.onboardingStatus !== "ready" ? (
+              <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                Onboarding is {project.onboardingStatus.replace(/_/g, " ")}.
+                Complete the Onboarding tab before approving this production
+                plan. Plan edits never mutate the approved contract baseline
+                {project.activeBaselineId
+                  ? ` (${project.activeBaselineId.slice(0, 8)}…)`
+                  : ""}
+                .
+              </p>
+            ) : project.productionPlanBaselineId ||
+              project.activeBaselineId ? (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Linked to contract baseline
+                {project.productionPlanBaselineId
+                  ? ` ${project.productionPlanBaselineId.slice(0, 8)}…`
+                  : project.activeBaselineId
+                    ? ` ${project.activeBaselineId.slice(0, 8)}… (on approve)`
+                    : ""}
+                . Internal tasks and allocations stay outside the client
+                contract.
+              </p>
+            ) : null}
             <p className="text-sm text-muted-foreground">
-              Choose a milestone on the left to edit details and generate tasks.
+              {suggestedCount
+                ? `${suggestedCount} milestone(s) still suggested — review tasks, then approve.`
+                : planStatus === "approved"
+                  ? "Plan approved. Price & publish from the pricing cards above."
+                  : "Generate milestones, then Generate Tasks with AI per milestone or for the whole plan."}
+              {milestonesWithoutTasks
+                ? ` · ${milestonesWithoutTasks} milestone(s) still missing tasks.`
+                : ""}
             </p>
+            {progress ? (
+              <p
+                className={`mt-2 rounded-lg border px-3 py-2 text-sm ${
+                  progress.tone === "err"
+                    ? "border-destructive/40 text-destructive"
+                    : progress.tone === "warn"
+                      ? "border-amber-300 text-amber-900"
+                      : "border-border text-muted-foreground"
+                }`}
+              >
+                <span className="font-medium text-foreground">
+                  {progress.label}
+                </span>
+                {progress.detail ? (
+                  <span className="mt-0.5 block text-xs">{progress.detail}</span>
+                ) : null}
+              </p>
+            ) : null}
           </SectionCard>
-        )}
-      </div>
 
-      <ProjectSprintPanel project={project} milestones={planMilestones} />
+          <div className="grid gap-4 lg:grid-cols-[minmax(240px,320px)_1fr]">
+            <SectionCard
+              title="Milestone list"
+              description="AI vs manual labeled. Generate tasks from each row."
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void onAddManual()}
+                >
+                  Add
+                </Button>
+              }
+              bodyClassName="p-0"
+            >
+              <ul className="divide-y divide-border">
+                {planMilestones.map((m) => {
+                  const taskCount = tasks.filter(
+                    (t) => t.milestoneId === m.id && !t.parentId
+                  ).length;
+                  return (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        className={`flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-muted/40 ${
+                          selected?.id === m.id ? "bg-muted/60" : ""
+                        }`}
+                        onClick={() => setSelectedId(m.id)}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="line-clamp-1 text-sm font-medium">
+                            {m.title}
+                          </span>
+                          <div className="flex shrink-0 gap-1">
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] capitalize"
+                            >
+                              {m.source ?? "manual"}
+                            </Badge>
+                            {m.adminEdited ? (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px]"
+                              >
+                                edited
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </div>
+                        <span className="text-xs capitalize text-muted-foreground">
+                          {m.planStatus ?? "suggested"}
+                          {m.estimatedDays ? ` · ${m.estimatedDays}d` : ""}
+                          {` · ${taskCount} task${taskCount === 1 ? "" : "s"}`}
+                        </span>
+                      </button>
+                      <div className="flex flex-wrap gap-1 px-3 pb-2">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={Boolean(busy)}
+                          onClick={() =>
+                            void runGenerateTasks(m.id, "skip_if_present")
+                          }
+                        >
+                          {busy === `tasks-${m.id}` ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="size-3.5" />
+                          )}
+                          Generate Tasks with AI
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={Boolean(busy)}
+                          onClick={() => void onReorder(m.id, -1)}
+                        >
+                          <ArrowUp className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={Boolean(busy)}
+                          onClick={() => void onReorder(m.id, 1)}
+                        >
+                          <ArrowDown className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={Boolean(busy)}
+                          onClick={() => void onDuplicate(m.id)}
+                        >
+                          <Copy className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            deleteMilestone(m.id);
+                            if (selectedId === m.id) setSelectedId(null);
+                          }}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+                {planMilestones.length === 0 ? (
+                  <li className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    No milestones in this plan yet.
+                  </li>
+                ) : null}
+              </ul>
+            </SectionCard>
 
-      <SectionCard
-        title="Outsource work"
-        description="Package sprint or task subsets for the developer marketplace without cloning tasks."
-      >
-        <WorkPackagesPanel projectIdFilter={project.id} />
-      </SectionCard>
+            {selected ? (
+              <div className="flex flex-col gap-4">
+                <SectionCard
+                  title="Edit milestone"
+                  description={
+                    selected.source === "ai" && !selected.adminEdited
+                      ? "AI suggestion — editing protects it from selective regen."
+                      : selected.adminEdited
+                        ? "Manually edited — selective AI regen preserves this row."
+                        : "Manual milestone"
+                  }
+                >
+                  <div className="grid gap-3">
+                    <label className="grid gap-1 text-sm">
+                      <span className="text-muted-foreground">Title</span>
+                      <Input
+                        key={`${selected.id}-title`}
+                        defaultValue={selected.title}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() !== selected.title) {
+                            saveSelected({ title: e.target.value.trim() });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      <span className="text-muted-foreground">
+                        Description / scope
+                      </span>
+                      <Textarea
+                        key={`${selected.id}-desc`}
+                        className="min-h-24"
+                        defaultValue={selected.description}
+                        onBlur={(e) => {
+                          if (e.target.value !== selected.description) {
+                            saveSelected({ description: e.target.value });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      <span className="text-muted-foreground">
+                        Acceptance criteria
+                      </span>
+                      <Textarea
+                        key={`${selected.id}-ac`}
+                        className="min-h-20"
+                        defaultValue={selected.acceptanceCriteria ?? ""}
+                        onBlur={(e) => {
+                          if (
+                            e.target.value !==
+                            (selected.acceptanceCriteria ?? "")
+                          ) {
+                            saveSelected({
+                              acceptanceCriteria: e.target.value,
+                            });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      <span className="text-muted-foreground">
+                        Deliverables (comma-separated)
+                      </span>
+                      <Input
+                        key={`${selected.id}-del`}
+                        defaultValue={(selected.deliverables ?? []).join(", ")}
+                        onBlur={(e) => {
+                          const next = e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          saveSelected({ deliverables: next });
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      <span className="text-muted-foreground">
+                        Required skills (comma-separated)
+                      </span>
+                      <Input
+                        key={`${selected.id}-sk`}
+                        defaultValue={(selected.requiredSkills ?? []).join(
+                          ", "
+                        )}
+                        onBlur={(e) => {
+                          const next = e.target.value
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          saveSelected({ requiredSkills: next });
+                        }}
+                      />
+                    </label>
+                    <label className="grid gap-1 text-sm sm:max-w-[12rem]">
+                      <span className="text-muted-foreground">
+                        Estimated days
+                      </span>
+                      <Input
+                        key={`${selected.id}-days`}
+                        type="number"
+                        min={1}
+                        defaultValue={selected.estimatedDays ?? ""}
+                        onBlur={(e) => {
+                          const n = Number(e.target.value);
+                          saveSelected({
+                            estimatedDays:
+                              Number.isFinite(n) && n > 0 ? n : null,
+                          });
+                        }}
+                      />
+                    </label>
+                  </div>
+                </SectionCard>
+
+                <SectionCard
+                  title="Tasks & subtasks"
+                  description="Generate from this milestone’s scope. Re-run skips duplicates unless you confirm regenerate."
+                  action={
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(busy)}
+                        onClick={() =>
+                          void runGenerateTasks(
+                            selected.id,
+                            "skip_if_present"
+                          )
+                        }
+                      >
+                        {busy === `tasks-${selected.id}` ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="size-3.5" />
+                        )}
+                        Generate Tasks with AI
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(busy)}
+                        onClick={() =>
+                          void runGenerateTasks(
+                            selected.id,
+                            "replace_unedited"
+                          )
+                        }
+                      >
+                        Regenerate (keep edits)
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={Boolean(busy)}
+                        onClick={onAddTask}
+                      >
+                        <Plus className="size-3.5" />
+                        Add task
+                      </Button>
+                    </div>
+                  }
+                >
+                  <EditableTaskList
+                    tasks={selectedTasks}
+                    allTasks={tasks}
+                    editingTaskId={editingTaskId}
+                    busy={busy}
+                    onEdit={setEditingTaskId}
+                    onSave={(id, patch) => {
+                      updateTask(id, patch);
+                      toast.message("Task saved");
+                      setEditingTaskId(null);
+                    }}
+                    onDelete={(id) => {
+                      if (!window.confirm("Delete this task?")) return;
+                      deleteTask(id);
+                    }}
+                    onReorder={(id, dir) => void onReorderTask(id, dir)}
+                    onAddSubtask={(parent) => {
+                      const sub: Task = {
+                        id: demoId("t"),
+                        title: "New subtask",
+                        description: "",
+                        projectId: project.id,
+                        projectName: project.name,
+                        status: "todo",
+                        priority: "medium",
+                        startDate: "",
+                        dueDate: "",
+                        assigneeId: "",
+                        assigneeName: "",
+                        parentId: parent.id,
+                        dependsOn: [],
+                        milestoneId: selected.id,
+                        order: 0,
+                        source: "manual",
+                        requiresClientApproval: false,
+                      };
+                      addTask(sub);
+                      setEditingTaskId(sub.id);
+                    }}
+                  />
+                </SectionCard>
+              </div>
+            ) : (
+              <SectionCard title="Select a milestone">
+                <p className="text-sm text-muted-foreground">
+                  Choose a milestone on the left to edit details and generate
+                  tasks.
+                </p>
+              </SectionCard>
+            )}
+          </div>
+        </>
+      ) : null}
+
+      {showSprints ? (
+        <>
+          <ProjectSprintPanel project={project} milestones={planMilestones} />
+
+          <SectionCard
+            title="Outsource work"
+            description="Package sprint or task subsets for the developer marketplace without cloning tasks."
+          >
+            <WorkPackagesPanel projectIdFilter={project.id} />
+          </SectionCard>
+        </>
+      ) : null}
     </div>
   );
 }
