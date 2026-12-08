@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { patchApiTask } from "@/lib/api/workspace-api";
+import { patchApiTask, type Sprint } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatShortDate } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
@@ -19,16 +19,31 @@ import {
   computeRange,
   dateToX,
   diffDays,
+  maxIso,
+  minIso,
   toIsoDay,
   type GanttZoom,
 } from "@/components/gantt/gantt-scale";
 
 const LEFT_W = 280;
 const ROW_H = 40;
+const SPRINT_ROW_H = 44;
 const HEADER_H = 36;
 const BAR_H = 22;
 
+const SPRINT_PILL_COLORS = [
+  "bg-sky-500/90 text-white",
+  "bg-indigo-500/90 text-white",
+  "bg-cyan-600/90 text-white",
+  "bg-blue-600/90 text-white",
+];
+
 type Row =
+  | {
+      kind: "sprints";
+      key: string;
+      projectId: string;
+    }
   | {
       kind: "project";
       key: string;
@@ -43,6 +58,9 @@ type Row =
       title: string;
       dueDate: string;
       status: string;
+      startDate: string | null;
+      endDate: string | null;
+      hasChildren: boolean;
     }
   | {
       kind: "task";
@@ -51,12 +69,14 @@ type Row =
       task: Task;
       depth: number;
       hasChildren: boolean;
+      sprintId: string | null;
     };
 
 export interface WorkspaceGanttProps {
   projects: Project[];
   tasks: Task[];
   milestones: Milestone[];
+  sprints?: Sprint[];
   interactive?: boolean;
   /** When set, hide project group headers (single-project view). */
   singleProject?: boolean;
@@ -78,10 +98,15 @@ interface DragState {
   armed: boolean;
 }
 
+function sprintColor(index: number) {
+  return SPRINT_PILL_COLORS[index % SPRINT_PILL_COLORS.length];
+}
+
 export function WorkspaceGantt({
   projects,
   tasks,
   milestones,
+  sprints = [],
   interactive = false,
   singleProject = false,
   className,
@@ -93,9 +118,13 @@ export function WorkspaceGantt({
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => new Set()
   );
+  const [collapsedMilestones, setCollapsedMilestones] = useState<Set<string>>(
+    () => new Set()
+  );
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
     () => new Set()
   );
+  const [activeSprintId, setActiveSprintId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -109,6 +138,12 @@ export function WorkspaceGantt({
     return map;
   }, [tasks]);
 
+  const sprintById = useMemo(() => {
+    const map = new Map<string, Sprint>();
+    for (const s of sprints) map.set(s.id, s);
+    return map;
+  }, [sprints]);
+
   const childrenByParent = useMemo(() => {
     const map = new Map<string, Task[]>();
     for (const t of tasks) {
@@ -118,10 +153,30 @@ export function WorkspaceGantt({
       map.set(t.parentId, list);
     }
     for (const list of map.values()) {
-      list.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order);
+      list.sort(
+        (a, b) => a.startDate.localeCompare(b.startDate) || a.order - b.order
+      );
     }
     return map;
   }, [tasks]);
+
+  const projectSprints = useMemo(() => {
+    const byProject = new Map<string, Sprint[]>();
+    for (const s of sprints) {
+      if (!s.startDate || !s.endDate) continue;
+      const list = byProject.get(s.projectId) ?? [];
+      list.push(s);
+      byProject.set(s.projectId, list);
+    }
+    for (const list of byProject.values()) {
+      list.sort(
+        (a, b) =>
+          (a.startDate || "").localeCompare(b.startDate || "") ||
+          a.sprintNumber - b.sprintNumber
+      );
+    }
+    return byProject;
+  }, [sprints]);
 
   const rows = useMemo(() => {
     const out: Row[] = [];
@@ -140,10 +195,50 @@ export function WorkspaceGantt({
       }
       if (!singleProject && collapsedProjects.has(project.id)) continue;
 
+      const datedSprints = projectSprints.get(project.id) ?? [];
+      if (datedSprints.length > 0) {
+        out.push({
+          kind: "sprints",
+          key: `sprints-${project.id}`,
+          projectId: project.id,
+        });
+      }
+
       const projectMilestones = milestones
         .filter((m) => m.projectId === project.id)
-        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+        .sort(
+          (a, b) =>
+            (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+            a.dueDate.localeCompare(b.dueDate)
+        );
+
+      const assigned = new Set<string>();
+
       for (const m of projectMilestones) {
+        const milestoneTasks = tasks
+          .filter(
+            (t) =>
+              t.projectId === project.id &&
+              t.milestoneId === m.id &&
+              !t.parentId
+          )
+          .sort(
+            (a, b) =>
+              a.startDate.localeCompare(b.startDate) || a.order - b.order
+          );
+        for (const t of milestoneTasks) assigned.add(t.id);
+
+        const datePool = milestoneTasks.flatMap((t) => {
+          const kids = childrenByParent.get(t.id) ?? [];
+          return [t, ...kids].flatMap((x) =>
+            [x.startDate, x.dueDate].filter(Boolean)
+          );
+        });
+        if (m.dueDate) datePool.push(m.dueDate);
+        const startDate = minIso(datePool);
+        const endDate = maxIso(datePool);
+
+        const open = !collapsedMilestones.has(m.id);
         out.push({
           kind: "milestone",
           key: `m-${m.id}`,
@@ -152,16 +247,53 @@ export function WorkspaceGantt({
           title: m.title,
           dueDate: m.dueDate,
           status: m.status,
+          startDate,
+          endDate,
+          hasChildren: milestoneTasks.length > 0,
         });
+
+        if (!open) continue;
+
+        for (const parent of milestoneTasks) {
+          const kids = childrenByParent.get(parent.id) ?? [];
+          out.push({
+            kind: "task",
+            key: `t-${parent.id}`,
+            projectId: project.id,
+            task: parent,
+            depth: 1,
+            hasChildren: kids.length > 0,
+            sprintId: parent.sprintId ?? null,
+          });
+          if (expandedTasks.has(parent.id)) {
+            for (const child of kids) {
+              out.push({
+                kind: "task",
+                key: `t-${child.id}`,
+                projectId: project.id,
+                task: child,
+                depth: 2,
+                hasChildren: false,
+                sprintId: child.sprintId ?? parent.sprintId ?? null,
+              });
+            }
+          }
+        }
       }
 
-      const parents = tasks
-        .filter((t) => t.projectId === project.id && !t.parentId)
+      const orphans = tasks
+        .filter(
+          (t) =>
+            t.projectId === project.id &&
+            !t.parentId &&
+            !assigned.has(t.id)
+        )
         .sort(
           (a, b) =>
             a.startDate.localeCompare(b.startDate) || a.order - b.order
         );
-      for (const parent of parents) {
+
+      for (const parent of orphans) {
         const kids = childrenByParent.get(parent.id) ?? [];
         out.push({
           kind: "task",
@@ -170,6 +302,7 @@ export function WorkspaceGantt({
           task: parent,
           depth: 0,
           hasChildren: kids.length > 0,
+          sprintId: parent.sprintId ?? null,
         });
         if (expandedTasks.has(parent.id)) {
           for (const child of kids) {
@@ -180,6 +313,7 @@ export function WorkspaceGantt({
               task: child,
               depth: 1,
               hasChildren: false,
+              sprintId: child.sprintId ?? parent.sprintId ?? null,
             });
           }
         }
@@ -190,7 +324,9 @@ export function WorkspaceGantt({
     projects,
     tasks,
     milestones,
+    projectSprints,
     collapsedProjects,
+    collapsedMilestones,
     expandedTasks,
     childrenByParent,
     singleProject,
@@ -223,16 +359,23 @@ export function WorkspaceGantt({
     for (const m of milestones) {
       if (m.dueDate) dates.push(m.dueDate);
     }
+    for (const s of sprints) {
+      if (s.startDate) dates.push(s.startDate);
+      if (s.endDate) dates.push(s.endDate);
+    }
     if (drag) {
       dates.push(drag.liveStart, drag.liveDue);
     }
-    const range = computeRange(dates, zoom === "day" ? 3 : zoom === "week" ? 7 : 14);
+    const range = computeRange(
+      dates,
+      zoom === "day" ? 3 : zoom === "week" ? 7 : 14
+    );
     const width = Math.max(
       640,
       (diffDays(range.start, range.end) + 1) * pxPerDay
     );
     return { rangeStart: range.start, rangeEnd: range.end, chartWidth: width };
-  }, [projects, tasks, milestones, zoom, pxPerDay, drag]);
+  }, [projects, tasks, milestones, sprints, zoom, pxPerDay, drag]);
 
   const ticks = useMemo(
     () => buildTicks(rangeStart, rangeEnd, zoom, pxPerDay),
@@ -244,6 +387,29 @@ export function WorkspaceGantt({
     if (today < rangeStart || today > rangeEnd) return null;
     return dateToX(today, rangeStart, pxPerDay);
   }, [rangeStart, rangeEnd, pxPerDay]);
+
+  const rowHeights = useMemo(
+    () => rows.map((row) => (row.kind === "sprints" ? SPRINT_ROW_H : ROW_H)),
+    [rows]
+  );
+
+  const rowTops = useMemo(() => {
+    const tops: number[] = [];
+    let y = 0;
+    for (const h of rowHeights) {
+      tops.push(y);
+      y += h;
+    }
+    return tops;
+  }, [rowHeights]);
+
+  const chartHeight = useMemo(
+    () => Math.max(
+      rowHeights.reduce((a, b) => a + b, 0),
+      80
+    ),
+    [rowHeights]
+  );
 
   const rowIndexByTaskId = useMemo(() => {
     const map = new Map<string, number>();
@@ -282,9 +448,9 @@ export function WorkspaceGantt({
           fromId: depId,
           toId: task.id,
           x1: fromLeft + fromWidth,
-          y1: fromIdx * ROW_H + ROW_H / 2,
+          y1: rowTops[fromIdx] + rowHeights[fromIdx] / 2,
           x2: toLeft,
-          y2: toIdx * ROW_H + ROW_H / 2,
+          y2: rowTops[toIdx] + rowHeights[toIdx] / 2,
         });
       }
     }
@@ -296,6 +462,8 @@ export function WorkspaceGantt({
     rangeStart,
     pxPerDay,
     displayTask,
+    rowTops,
+    rowHeights,
   ]);
 
   const persistDates = useCallback(
@@ -395,11 +563,7 @@ export function WorkspaceGantt({
   }, [drag, applyDragDelta, endDrag]);
 
   const startDrag = useCallback(
-    (
-      e: React.PointerEvent,
-      task: Task,
-      mode: DragMode
-    ) => {
+    (e: React.PointerEvent, task: Task, mode: DragMode) => {
       if (!interactive || savingId) return;
       e.preventDefault();
       e.stopPropagation();
@@ -428,6 +592,15 @@ export function WorkspaceGantt({
     });
   }
 
+  function toggleMilestone(milestoneId: string) {
+    setCollapsedMilestones((prev) => {
+      const next = new Set(prev);
+      if (next.has(milestoneId)) next.delete(milestoneId);
+      else next.add(milestoneId);
+      return next;
+    });
+  }
+
   function toggleTask(taskId: string) {
     setExpandedTasks((prev) => {
       const next = new Set(prev);
@@ -446,6 +619,18 @@ export function WorkspaceGantt({
     return { left, width };
   }
 
+  const datedSprintList = useMemo(
+    () =>
+      sprints
+        .filter((s) => s.startDate && s.endDate)
+        .sort(
+          (a, b) =>
+            (a.startDate || "").localeCompare(b.startDate || "") ||
+            a.sprintNumber - b.sprintNumber
+        ),
+    [sprints]
+  );
+
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-center gap-2">
@@ -460,9 +645,15 @@ export function WorkspaceGantt({
             {z === "day" ? "Day" : z === "week" ? "Week" : "Month"}
           </Button>
         ))}
+        {datedSprintList.length > 0 ? (
+          <span className="text-xs text-muted-foreground">
+            · {datedSprintList.length} sprint
+            {datedSprintList.length === 1 ? "" : "s"}
+          </span>
+        ) : null}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
           {formatShortDate(rangeStart)} – {formatShortDate(rangeEnd)}
-          {interactive ? " · drag bars to reschedule" : ""}
+          {interactive ? " · drag bars" : ""}
         </span>
       </div>
 
@@ -471,7 +662,6 @@ export function WorkspaceGantt({
           className="grid"
           style={{ gridTemplateColumns: `${LEFT_W}px ${chartWidth}px` }}
         >
-          {/* Header */}
           <div
             className="sticky left-0 z-20 border-b border-r border-border bg-muted/40 px-3 text-xs font-medium text-muted-foreground"
             style={{ height: HEADER_H, lineHeight: `${HEADER_H}px` }}
@@ -503,6 +693,19 @@ export function WorkspaceGantt({
           {/* Left labels */}
           <div className="sticky left-0 z-10 border-r border-border bg-card">
             {rows.map((row) => {
+              if (row.kind === "sprints") {
+                return (
+                  <div
+                    key={row.key}
+                    className="flex items-center border-b border-border bg-sky-50/60 px-3"
+                    style={{ height: SPRINT_ROW_H }}
+                  >
+                    <span className="text-xs font-semibold text-sky-800">
+                      Sprints
+                    </span>
+                  </div>
+                );
+              }
               if (row.kind === "project") {
                 const open = !collapsedProjects.has(row.projectId);
                 return (
@@ -525,30 +728,64 @@ export function WorkspaceGantt({
                 );
               }
               if (row.kind === "milestone") {
+                const open = !collapsedMilestones.has(row.milestoneId);
                 return (
-                  <button
+                  <div
                     key={row.key}
-                    type="button"
-                    className="flex w-full items-center gap-2 border-b border-border px-3 text-left hover:bg-muted/40"
+                    className="flex items-center gap-1 border-b border-border bg-muted/10 px-2"
                     style={{ height: ROW_H }}
-                    onClick={() => onOpenMilestone?.(row.milestoneId)}
                   >
-                    <span className="size-2 rotate-45 bg-sky-500" />
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium">{row.title}</p>
-                      <p className="text-[10px] text-muted-foreground tabular-nums">
-                        Phase · {formatShortDate(row.dueDate)}
+                    {row.hasChildren ? (
+                      <button
+                        type="button"
+                        className="rounded p-0.5 hover:bg-muted"
+                        onClick={() => toggleMilestone(row.milestoneId)}
+                        aria-label={open ? "Collapse phase" : "Expand phase"}
+                      >
+                        {open ? (
+                          <ChevronDown className="size-3.5 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="size-3.5 text-muted-foreground" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="size-3.5" />
+                    )}
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left hover:opacity-80"
+                      onClick={() => onOpenMilestone?.(row.milestoneId)}
+                    >
+                      <p className="truncate text-xs font-semibold">
+                        {row.title}
                       </p>
-                    </div>
-                  </button>
+                      <p className="text-[10px] text-muted-foreground tabular-nums">
+                        Phase
+                        {row.dueDate
+                          ? ` · ${formatShortDate(row.dueDate)}`
+                          : ""}
+                      </p>
+                    </button>
+                  </div>
                 );
               }
               const task = displayTask(row.task);
+              const sprint = row.sprintId
+                ? sprintById.get(row.sprintId)
+                : null;
+              const linked =
+                activeSprintId != null && row.sprintId === activeSprintId;
               return (
                 <div
                   key={row.key}
-                  className="flex items-center gap-1 border-b border-border px-2"
-                  style={{ height: ROW_H, paddingLeft: 8 + row.depth * 14 }}
+                  className={cn(
+                    "flex items-center gap-1 border-b border-border px-2",
+                    linked && "bg-sky-500/10"
+                  )}
+                  style={{
+                    height: ROW_H,
+                    paddingLeft: 8 + row.depth * 14,
+                  }}
                 >
                   {row.hasChildren ? (
                     <button
@@ -575,9 +812,11 @@ export function WorkspaceGantt({
                   >
                     <p className="truncate text-xs font-medium">{task.title}</p>
                     <p className="truncate text-[10px] text-muted-foreground tabular-nums">
+                      {sprint ? (
+                        <span className="text-sky-700">{sprint.name} · </span>
+                      ) : null}
                       {formatShortDate(task.startDate)} –{" "}
                       {formatShortDate(task.dueDate)}
-                      {task.assigneeName ? ` · ${task.assigneeName.split(" ")[0]}` : ""}
                     </p>
                   </button>
                 </div>
@@ -596,12 +835,8 @@ export function WorkspaceGantt({
           {/* Chart body */}
           <div
             className="relative"
-            style={{
-              width: chartWidth,
-              height: Math.max(rows.length * ROW_H, 80),
-            }}
+            style={{ width: chartWidth, height: chartHeight }}
           >
-            {/* Grid lines */}
             {ticks
               .filter((t) => t.major)
               .map((tick) => (
@@ -624,11 +859,10 @@ export function WorkspaceGantt({
               </div>
             ) : null}
 
-            {/* Dependency arrows */}
             <svg
               className="pointer-events-none absolute inset-0 z-[4]"
               width={chartWidth}
-              height={Math.max(rows.length * ROW_H, 80)}
+              height={chartHeight}
             >
               {depEdges.map((edge) => {
                 const midX = (edge.x1 + edge.x2) / 2;
@@ -658,35 +892,99 @@ export function WorkspaceGantt({
                   refY="3"
                   orient="auto"
                 >
-                  <path d="M0,0 L6,3 L0,6 Z" className="fill-muted-foreground/60" />
+                  <path
+                    d="M0,0 L6,3 L0,6 Z"
+                    className="fill-muted-foreground/60"
+                  />
                 </marker>
               </defs>
             </svg>
 
             {rows.map((row, index) => {
-              const top = index * ROW_H;
+              const top = rowTops[index];
+              const height = rowHeights[index];
+
+              if (row.kind === "sprints") {
+                const list = projectSprints.get(row.projectId) ?? [];
+                return (
+                  <div
+                    key={row.key}
+                    className="absolute inset-x-0 border-b border-border bg-sky-50/40"
+                    style={{ top, height }}
+                  >
+                    {list.map((sp, i) => {
+                      if (!sp.startDate || !sp.endDate) return null;
+                      const { left, width } = barGeometry(
+                        sp.startDate,
+                        sp.endDate
+                      );
+                      const active = activeSprintId === sp.id;
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          className={cn(
+                            "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-full px-2.5 text-[10px] font-semibold shadow-sm transition-shadow",
+                            sprintColor(i),
+                            active && "ring-2 ring-offset-1 ring-sky-700"
+                          )}
+                          style={{ left, width: Math.max(width, 72), height: 24 }}
+                          title={`${sp.name} · ${formatShortDate(sp.startDate)} → ${formatShortDate(sp.endDate)}`}
+                          onClick={() =>
+                            setActiveSprintId((prev) =>
+                              prev === sp.id ? null : sp.id
+                            )
+                          }
+                        >
+                          <span className="truncate">{sp.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              }
+
               if (row.kind === "project") {
                 return (
                   <div
                     key={row.key}
                     className="absolute inset-x-0 border-b border-border bg-muted/15"
-                    style={{ top, height: ROW_H }}
+                    style={{ top, height }}
                   />
                 );
               }
+
               if (row.kind === "milestone") {
-                const x = dateToX(row.dueDate, rangeStart, pxPerDay);
+                const start = row.startDate;
+                const end = row.endDate || row.dueDate;
                 return (
                   <div
                     key={row.key}
-                    className="absolute inset-x-0 border-b border-border"
-                    style={{ top, height: ROW_H }}
+                    className="absolute inset-x-0 border-b border-border bg-muted/5"
+                    style={{ top, height }}
                   >
-                    <div
-                      className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-amber-500 shadow-sm"
-                      style={{ left: x }}
-                      title={`${row.title} · ${formatShortDate(row.dueDate)}`}
-                    />
+                    {start && end ? (
+                      <div
+                        className="absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-amber-500/80 px-1.5 text-[10px] font-semibold text-white shadow-sm"
+                        style={{
+                          ...barGeometry(start, end),
+                          height: BAR_H,
+                        }}
+                        title={`${row.title}`}
+                      >
+                        <span className="pointer-events-none truncate">
+                          {row.title}
+                        </span>
+                      </div>
+                    ) : row.dueDate ? (
+                      <div
+                        className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-amber-500 shadow-sm"
+                        style={{
+                          left: dateToX(row.dueDate, rangeStart, pxPerDay),
+                        }}
+                        title={`${row.title} · ${formatShortDate(row.dueDate)}`}
+                      />
+                    ) : null}
                   </div>
                 );
               }
@@ -694,12 +992,26 @@ export function WorkspaceGantt({
               const task = displayTask(row.task);
               const { left, width } = barGeometry(task.startDate, task.dueDate);
               const canDrag = interactive && !savingId;
+              const linked =
+                activeSprintId != null && row.sprintId === activeSprintId;
+              const outsideSprint =
+                row.sprintId &&
+                (() => {
+                  const sp = sprintById.get(row.sprintId);
+                  if (!sp?.startDate || !sp.endDate) return false;
+                  return (
+                    task.startDate < sp.startDate || task.dueDate > sp.endDate
+                  );
+                })();
 
               return (
                 <div
                   key={row.key}
-                  className="absolute inset-x-0 border-b border-border"
-                  style={{ top, height: ROW_H }}
+                  className={cn(
+                    "absolute inset-x-0 border-b border-border",
+                    linked && "bg-sky-500/5"
+                  )}
+                  style={{ top, height }}
                 >
                   <div
                     className={cn(
@@ -707,10 +1019,16 @@ export function WorkspaceGantt({
                       statusColors[task.status],
                       canDrag ? "cursor-grab active:cursor-grabbing" : "",
                       savingId === task.id ? "opacity-70" : "",
-                      drag?.taskId === task.id ? "z-10 ring-2 ring-primary/40" : ""
+                      drag?.taskId === task.id
+                        ? "z-10 ring-2 ring-sky-400/50"
+                        : "",
+                      linked && "ring-2 ring-sky-500/40",
+                      outsideSprint && "ring-1 ring-amber-400"
                     )}
                     style={{ left, width, height: BAR_H }}
-                    title={`${task.title} (${task.status})`}
+                    title={`${task.title} (${task.status})${
+                      outsideSprint ? " · outside sprint dates" : ""
+                    }`}
                     onPointerDown={
                       canDrag
                         ? (e) => startDrag(e, row.task, "move")
@@ -736,6 +1054,12 @@ export function WorkspaceGantt({
                         }
                       />
                     ) : null}
+                    {outsideSprint ? (
+                      <span
+                        className="pointer-events-none absolute -right-1 -top-1 size-2 rounded-full bg-amber-400"
+                        title="Dates outside sprint"
+                      />
+                    ) : null}
                   </div>
                 </div>
               );
@@ -743,6 +1067,20 @@ export function WorkspaceGantt({
           </div>
         </div>
       </div>
+
+      {activeSprintId ? (
+        <p className="text-xs text-sky-800">
+          Filtering highlight:{" "}
+          <span className="font-medium">
+            {sprintById.get(activeSprintId)?.name ?? "Sprint"}
+          </span>{" "}
+          — click the sprint pill again to clear.
+        </p>
+      ) : datedSprintList.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Click a sprint band to highlight linked tasks (`sprintId`).
+        </p>
+      ) : null}
     </div>
   );
 }
