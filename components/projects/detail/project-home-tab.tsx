@@ -203,7 +203,7 @@ export function ProjectHomeTab({
 
       <SectionCard
         title="SDLC map"
-        description="Planning → Design → Development… alag Lifecycle tab pe — Home sirf next step rakhta hai."
+        description="Planning → Design → Development lives on the Lifecycle tab — Home stays focused on the next step."
         action={
           <Button
             size="sm"
@@ -219,12 +219,12 @@ export function ProjectHomeTab({
       >
         <p className="text-sm text-muted-foreground">
           {project.status === "completed"
-            ? "Poori lifecycle DONE. Phases, sprints, aur story Lifecycle + Work pe."
+            ? "Full lifecycle complete. Phases, sprints, and story are on Lifecycle + Work."
             : orderedMilestones.length > 0
               ? `${milestonesDone}/${orderedMilestones.length} phases done${
-                  currentPhase ? ` · ab: ${currentPhase.title}` : ""
+                  currentPhase ? ` · now: ${currentPhase.title}` : ""
                 }.`
-              : "Client agreement approve ke baad phases Lifecycle tab pe aa jayengi."}
+              : "After the client agreement is approved, phases appear on the Lifecycle tab."}
         </p>
       </SectionCard>
     </div>

@@ -115,9 +115,9 @@ export function ProjectLifecycleTab({
       <div className="rounded-md border border-border bg-muted/20 px-3.5 py-3">
         <p className="text-sm font-medium">Lifecycle</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Har phase ka poora plan yahan khulta hai — scope, acceptance,
-          deliverables, sprint, tasks, money. Live phase auto-open; kisi bhi
-          phase pe click karke detail dekho.
+          Each phase opens with its full plan — scope, acceptance,
+          deliverables, sprints, tasks, and money. The live phase opens
+          automatically; click any phase for details.
         </p>
       </div>
 
@@ -131,10 +131,10 @@ export function ProjectLifecycleTab({
         }
         description={
           completed
-            ? "Saari phases DONE. Neeche kisi phase pe click karke uska full plan dekho."
+            ? "All phases are done. Click any phase below to review its full plan."
             : current
-              ? "Yeh phase process mein hai — neeche uska poora plan open hai."
-              : "Pehle Client agreement approve karo — phir phases yahan aa jayengi."
+              ? "This phase is in progress — its full plan is open below."
+              : "Approve the client agreement first — phases will show up here."
         }
         action={
           current || completed ? (
@@ -184,8 +184,7 @@ export function ProjectLifecycleTab({
         ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <CircleDashed className="size-4 shrink-0" />
-            Abhi koi phase list nahi — agreement approve / milestones generate
-            karo.
+            No phases yet — approve the agreement or generate milestones.
           </div>
         )}
       </SectionCard>
@@ -198,8 +197,8 @@ export function ProjectLifecycleTab({
         {phases.length === 0 ? (
           <div className="flex flex-col items-start gap-3 px-5 py-8">
             <p className="text-sm text-muted-foreground">
-              Phases Client agreement se aati hain. Approve ke baad Planning →
-              Design → Development yahan full detail ke saath dikhengi.
+              Phases come from the client agreement. After approval, Planning →
+              Design → Development appear here with full detail.
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -326,8 +325,8 @@ export function ProjectLifecycleTab({
 
       <p className="flex items-center gap-2 text-xs text-muted-foreground">
         <Route className="size-3.5 shrink-0" />
-        Edit / generate: Work → Milestones ya Sprints. Yeh tab sirf clear plan +
-        progress dikhata hai.
+        Edit or generate under Work → Milestones or Sprints. This tab shows the
+        clear plan and progress.
       </p>
     </div>
   );
@@ -356,7 +355,7 @@ function PhasePlan({
     <div className="space-y-4 border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
       {isCurrent ? (
         <p className="rounded-md border border-border bg-card px-3 py-2 text-xs font-medium">
-          Process mein — yeh phase ab execute ho raha hai.
+          In progress — this phase is currently being executed.
         </p>
       ) : null}
 
