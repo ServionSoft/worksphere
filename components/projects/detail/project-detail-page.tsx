@@ -38,6 +38,10 @@ import { ProjectApprovals } from "@/components/projects/detail/project-approvals
 import { ProjectActivity } from "@/components/projects/detail/project-activity";
 import { MilestoneFinancePanel } from "@/components/projects/detail/milestone-finance-panel";
 import {
+  WorkItemDetailSheet,
+  type WorkItemSelection,
+} from "@/components/projects/detail/work-item-detail-sheet";
+import {
   DeleteProjectDialog,
   canDeleteProjects,
 } from "@/components/projects/delete-project-dialog";
@@ -151,7 +155,16 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   );
   const [mountedTab, setMountedTab] = useState(tab);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [detailSelection, setDetailSelection] =
+    useState<WorkItemSelection>(null);
   const allowDelete = canDeleteProjects(user.role);
+
+  function openMilestoneDetail(id: string) {
+    setDetailSelection({ kind: "milestone", id });
+  }
+  function openTaskDetail(id: string) {
+    setDetailSelection({ kind: "task", id });
+  }
 
   useEffect(() => {
     if (!tabFromQuery) return;
@@ -322,25 +335,14 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         />
         <p className="text-xs text-muted-foreground">
           {project.status === "completed" ? (
-            <>
-              <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                Project completed
-              </span>
-              {" · "}
-              Client can still send a new file / scope — open Client agreement to
-              start the next cycle.
-            </>
+            <span className="font-medium text-emerald-700 dark:text-emerald-400">
+              Completed · new scope via Client agreement
+            </span>
           ) : (
             <>
-              Cycle:{" "}
-              <span className="text-foreground">Agree</span> →{" "}
-              <span className="text-foreground">Work</span> →{" "}
-              <span className="text-foreground">Approve</span> →{" "}
-              <span className="text-foreground">Payment / DONE</span>
-              {" · "}
-              New pages = new agreement + new milestones
+              Agree → Work → Approve → Pay
               {project.budget > 0
-                ? ` · Budget ${formatCurrency(project.budget, project.currency, true)}`
+                ? ` · ${formatCurrency(project.budget, project.currency, true)}`
                 : null}
             </>
           )}
@@ -373,20 +375,12 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             project={project}
             tasks={projectTasks}
             milestones={projectMilestones}
-            onGo={(t) => goTab(t)}
+            onGo={(t, view) => goTab(t, view)}
+            onOpenMilestone={openMilestoneDetail}
           />
         </TabsContent>
 
         <TabsContent value="agreement" className="mt-4">
-          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
-            <p className="text-sm font-medium">Client agreement</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              This is what you send the client: proposals, prices, and milestone
-              packages. When they approve, work can start. New scope additions
-              also show up here. NDA lives here too — unsigned NDA blocks
-              production-ready onboarding.
-            </p>
-          </div>
           <div className="space-y-4">
             <ProjectNdaPanel project={project} />
             <ProjectProposalStudio project={project} />
@@ -398,31 +392,26 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             project={project}
             milestones={projectMilestones}
             tasks={projectTasks}
+            onOpenTask={openTaskDetail}
+            onOpenMilestone={openMilestoneDetail}
           />
         </TabsContent>
 
         <TabsContent value="work" className="mt-4">
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">Work</p>
-              <p className="text-xs text-muted-foreground">
-                Milestones and sprints are separate. Then board, tasks, and the
-                full delivery story.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {WORK_VIEWS.map((v) => (
-                <Button
-                  key={v.value}
-                  size="sm"
-                  variant={activeWorkView === v.value ? "default" : "outline"}
-                  className={cn(activeWorkView === v.value && "pointer-events-none")}
-                  onClick={() => goTab("work", v.value)}
-                >
-                  {v.label}
-                </Button>
-              ))}
-            </div>
+          <div className="mb-4 flex flex-wrap gap-1.5">
+            {WORK_VIEWS.map((v) => (
+              <Button
+                key={v.value}
+                size="sm"
+                variant={activeWorkView === v.value ? "default" : "outline"}
+                className={cn(
+                  activeWorkView === v.value && "pointer-events-none"
+                )}
+                onClick={() => goTab("work", v.value)}
+              >
+                {v.label}
+              </Button>
+            ))}
           </div>
 
           {activeWorkView === "milestones" ? (
@@ -435,13 +424,25 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <ProductionPlanStudio project={project} sections="sprints" />
           ) : null}
           {activeWorkView === "board" ? (
-            <ProjectKanban projectId={project.id} />
+            <ProjectKanban
+              projectId={project.id}
+              onOpenTask={openTaskDetail}
+            />
           ) : null}
           {activeWorkView === "tasks" ? (
-            <ProjectTaskTable project={project} />
+            <ProjectTaskTable
+              project={project}
+              onOpenTask={openTaskDetail}
+            />
           ) : null}
           {activeWorkView === "timeline" ? (
-            <ProjectGantt project={project} tasks={projectTasks} interactive />
+            <ProjectGantt
+              project={project}
+              tasks={projectTasks}
+              interactive
+              onOpenTask={openTaskDetail}
+              onOpenMilestone={openMilestoneDetail}
+            />
           ) : null}
           {activeWorkView === "story" ? (
             <ProjectStoryTab
@@ -453,41 +454,30 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         </TabsContent>
 
         <TabsContent value="team" className="mt-4">
-          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
-            <p className="text-sm font-medium">Team</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Who is working on this project — assign people to milestones and
-              tasks.
-            </p>
-          </div>
           <ProjectResourceBoard project={project} />
         </TabsContent>
 
         <TabsContent value="money" className="mt-4">
-          <div className="mb-4 rounded-md border border-border bg-muted/20 px-3.5 py-3">
-            <p className="text-sm font-medium">Money</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Client prices, developer budgets, and milestone finance for this
-              project.
-            </p>
-          </div>
           <MilestoneFinancePanel projectId={project.id} />
         </TabsContent>
 
         <TabsContent value="more" className="mt-4">
-          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">More</p>
-              <p className="text-xs text-muted-foreground">
-                Extra tools — still available, just not in the way on day one.
-              </p>
-            </div>
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {MORE_VIEWS.map((v) => (
+              <Button
+                key={v.value}
+                size="sm"
+                variant={activeMoreView === v.value ? "default" : "outline"}
+                onClick={() => goTab("more", v.value)}
+              >
+                {v.label}
+              </Button>
+            ))}
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button size="sm" variant="outline">
-                    {MORE_VIEWS.find((m) => m.value === activeMoreView)?.label ||
-                      "Choose"}
+                  <Button size="sm" variant="ghost" className="sm:hidden">
+                    More
                     <ChevronDown data-icon="inline-end" />
                   </Button>
                 }
@@ -505,19 +495,6 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             </DropdownMenu>
           </div>
 
-          <div className="mb-3 flex flex-wrap gap-1.5">
-            {MORE_VIEWS.map((v) => (
-              <Button
-                key={v.value}
-                size="sm"
-                variant={activeMoreView === v.value ? "default" : "outline"}
-                onClick={() => goTab("more", v.value)}
-              >
-                {v.label}
-              </Button>
-            ))}
-          </div>
-
           {activeMoreView === "approvals" ? (
             <ProjectApprovals projectId={project.id} />
           ) : null}
@@ -531,15 +508,23 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <ProjectActivity projectId={project.id} />
           ) : null}
           {activeMoreView === "notes" ? (
-            <SectionCard
-              title="Raw scope notes"
-              description="Internal intake notes — the client-facing package lives under Client agreement."
-            >
+            <SectionCard title="Raw scope notes">
               <ProjectScopeTab project={project} />
             </SectionCard>
           ) : null}
         </TabsContent>
       </Tabs>
+
+      <WorkItemDetailSheet
+        open={detailSelection != null}
+        onOpenChange={(open) => {
+          if (!open) setDetailSelection(null);
+        }}
+        selection={detailSelection}
+        project={project}
+        milestones={projectMilestones}
+        tasks={projectTasks}
+      />
 
       <DeleteProjectDialog
         project={project}

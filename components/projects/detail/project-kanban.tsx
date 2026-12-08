@@ -24,6 +24,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
 import { PriorityBadge } from "@/components/shared/priority-badge";
+import { boardColumnTint } from "@/lib/status-colors";
 import { formatShortDate } from "@/lib/format";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import type { Task, TaskStatus } from "@/lib/types";
@@ -58,9 +59,10 @@ const boardCollision: CollisionDetection = (args) => {
 
 interface ProjectKanbanProps {
   projectId: string;
+  onOpenTask?: (taskId: string) => void;
 }
 
-export function ProjectKanban({ projectId }: ProjectKanbanProps) {
+export function ProjectKanban({ projectId, onOpenTask }: ProjectKanbanProps) {
   const { tasks, updateTaskStatus } = useWorkspaceStore();
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -132,6 +134,7 @@ export function ProjectKanban({ projectId }: ProjectKanbanProps) {
               title={column.title}
               count={items.length}
               tasks={items}
+              onOpenTask={onOpenTask}
             />
           );
         })}
@@ -148,11 +151,13 @@ function KanbanColumn({
   title,
   count,
   tasks,
+  onOpenTask,
 }: {
   id: TaskStatus;
   title: string;
   count: number;
   tasks: Task[];
+  onOpenTask?: (taskId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: columnDropId(id),
@@ -162,8 +167,9 @@ function KanbanColumn({
   return (
     <div
       className={cn(
-        "flex w-72 shrink-0 flex-col rounded-xl border border-border bg-muted/30",
-        isOver && "ring-2 ring-primary/40 bg-primary/5"
+        "flex w-72 shrink-0 flex-col rounded-xl border border-border",
+        boardColumnTint[id],
+        isOver && "ring-2 ring-sky-400/50"
       )}
     >
       <div className="flex items-center justify-between px-3 py-2.5">
@@ -183,11 +189,15 @@ function KanbanColumn({
           className="flex min-h-40 flex-1 flex-col gap-2 px-2 pb-3"
         >
           {tasks.map((task) => (
-            <SortableTaskCard key={task.id} task={task} />
+            <SortableTaskCard
+              key={task.id}
+              task={task}
+              onOpenTask={onOpenTask}
+            />
           ))}
           {tasks.length === 0 ? (
             <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/80 px-3 py-8 text-center text-[11px] text-muted-foreground">
-              Drop tasks here
+              Drop here
             </div>
           ) : null}
         </div>
@@ -196,7 +206,13 @@ function KanbanColumn({
   );
 }
 
-function SortableTaskCard({ task }: { task: Task }) {
+function SortableTaskCard({
+  task,
+  onOpenTask,
+}: {
+  task: Task;
+  onOpenTask?: (taskId: string) => void;
+}) {
   const {
     attributes,
     listeners,
@@ -219,13 +235,15 @@ function SortableTaskCard({ task }: { task: Task }) {
       ref={setNodeRef}
       style={style}
       className={cn(
-        "touch-none cursor-grab active:cursor-grabbing",
+        "touch-none",
         isDragging && "opacity-30"
       )}
-      {...attributes}
-      {...listeners}
     >
-      <TaskCard task={task} />
+      <TaskCard
+        task={task}
+        dragHandleProps={{ ...attributes, ...listeners }}
+        onOpen={() => onOpenTask?.(task.id)}
+      />
     </div>
   );
 }
@@ -233,22 +251,35 @@ function SortableTaskCard({ task }: { task: Task }) {
 function TaskCard({
   task,
   dragging,
+  dragHandleProps,
+  onOpen,
 }: {
   task: Task;
   dragging?: boolean;
+  dragHandleProps?: Record<string, unknown>;
+  onOpen?: () => void;
 }) {
   return (
     <div
       className={cn(
         "rounded-lg border border-border bg-card p-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
-        dragging && "shadow-lg ring-2 ring-primary/25"
+        dragging && "shadow-lg ring-2 ring-sky-400/40"
       )}
     >
       <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 text-muted-foreground" aria-hidden>
+        <button
+          type="button"
+          className="mt-0.5 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+          aria-label="Drag task"
+          {...dragHandleProps}
+        >
           <GripVertical className="size-3.5" />
-        </span>
-        <div className="min-w-0 flex-1">
+        </button>
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left"
+          onClick={onOpen}
+        >
           <p className="text-sm font-medium leading-snug text-foreground">
             {task.title}
           </p>
@@ -258,7 +289,7 @@ function TaskCard({
           <div className="mt-2">
             <PriorityBadge priority={task.priority} />
           </div>
-        </div>
+        </button>
       </div>
     </div>
   );

@@ -20,9 +20,9 @@ const projectLabels: Record<ProjectStatus, string> = {
 
 const taskStyles: Record<TaskStatus, string> = {
   todo: "bg-slate-50 text-slate-700 border-slate-200",
-  in_progress: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  review: "bg-violet-50 text-violet-700 border-violet-200",
-  done: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  in_progress: "bg-sky-50 text-sky-800 border-sky-200",
+  review: "bg-amber-50 text-amber-900 border-amber-200",
+  done: "bg-emerald-50 text-emerald-800 border-emerald-200",
   blocked: "bg-red-50 text-red-700 border-red-200",
 };
 

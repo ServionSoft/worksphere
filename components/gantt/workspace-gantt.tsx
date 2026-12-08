@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { patchApiTask } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatShortDate } from "@/lib/format";
-import type { Milestone, Project, Task, TaskStatus } from "@/lib/types";
+import type { Milestone, Project, Task } from "@/lib/types";
+import { taskBarClass as statusColors } from "@/lib/status-colors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import {
@@ -26,14 +27,6 @@ const LEFT_W = 280;
 const ROW_H = 40;
 const HEADER_H = 36;
 const BAR_H = 22;
-
-const statusColors: Record<TaskStatus, string> = {
-  todo: "bg-slate-400",
-  in_progress: "bg-indigo-500",
-  review: "bg-violet-500",
-  done: "bg-emerald-500",
-  blocked: "bg-red-400",
-};
 
 type Row =
   | {
@@ -68,6 +61,8 @@ export interface WorkspaceGanttProps {
   /** When set, hide project group headers (single-project view). */
   singleProject?: boolean;
   className?: string;
+  onOpenTask?: (taskId: string) => void;
+  onOpenMilestone?: (milestoneId: string) => void;
 }
 
 type DragMode = "move" | "resize-start" | "resize-end";
@@ -90,6 +85,8 @@ export function WorkspaceGantt({
   interactive = false,
   singleProject = false,
   className,
+  onOpenTask,
+  onOpenMilestone,
 }: WorkspaceGanttProps) {
   const { updateTask, workspaceId } = useWorkspaceStore();
   const [zoom, setZoom] = useState<GanttZoom>("week");
@@ -529,19 +526,21 @@ export function WorkspaceGantt({
               }
               if (row.kind === "milestone") {
                 return (
-                  <div
+                  <button
                     key={row.key}
-                    className="flex items-center gap-2 border-b border-border px-3"
+                    type="button"
+                    className="flex w-full items-center gap-2 border-b border-border px-3 text-left hover:bg-muted/40"
                     style={{ height: ROW_H }}
+                    onClick={() => onOpenMilestone?.(row.milestoneId)}
                   >
-                    <span className="size-2 rotate-45 bg-amber-500" />
+                    <span className="size-2 rotate-45 bg-sky-500" />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-medium">{row.title}</p>
                       <p className="text-[10px] text-muted-foreground tabular-nums">
-                        Milestone · {formatShortDate(row.dueDate)}
+                        Phase · {formatShortDate(row.dueDate)}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 );
               }
               const task = displayTask(row.task);
@@ -569,14 +568,18 @@ export function WorkspaceGantt({
                   ) : (
                     <span className="size-3.5" />
                   )}
-                  <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left hover:opacity-80"
+                    onClick={() => onOpenTask?.(task.id)}
+                  >
                     <p className="truncate text-xs font-medium">{task.title}</p>
                     <p className="truncate text-[10px] text-muted-foreground tabular-nums">
                       {formatShortDate(task.startDate)} –{" "}
                       {formatShortDate(task.dueDate)}
                       {task.assigneeName ? ` · ${task.assigneeName.split(" ")[0]}` : ""}
                     </p>
-                  </div>
+                  </button>
                 </div>
               );
             })}

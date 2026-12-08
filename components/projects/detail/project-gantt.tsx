@@ -11,12 +11,16 @@ interface ProjectGanttProps {
   tasks: Task[];
   /** Admin can drag bars; developer timeline is read-only. */
   interactive?: boolean;
+  onOpenTask?: (taskId: string) => void;
+  onOpenMilestone?: (milestoneId: string) => void;
 }
 
 export function ProjectGantt({
   project,
   tasks,
   interactive = false,
+  onOpenTask,
+  onOpenMilestone,
 }: ProjectGanttProps) {
   const { milestones } = useWorkspaceStore();
 
@@ -26,21 +30,15 @@ export function ProjectGantt({
   );
 
   return (
-    <SectionCard
-      title="Timeline & Gantt"
-      description={
-        interactive
-          ? "Schedule across the project — drag bars to reschedule."
-          : "Schedule across the project window."
-      }
-      bodyClassName="p-4"
-    >
+    <SectionCard title="Timeline" bodyClassName="p-4">
       <WorkspaceGantt
         projects={[project]}
         tasks={tasks}
         milestones={projectMilestones}
         interactive={interactive}
         singleProject
+        onOpenTask={onOpenTask}
+        onOpenMilestone={onOpenMilestone}
       />
     </SectionCard>
   );

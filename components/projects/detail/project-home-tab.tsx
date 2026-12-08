@@ -6,131 +6,50 @@ import { ArrowRight, CheckCircle2, FileText, Hammer, Users } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared/section-card";
 import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
+import { PhaseMiniTimeline } from "@/components/projects/detail/phase-mini-timeline";
+import { countMilestonesDone } from "@/lib/milestone-completion";
 import {
-  allMilestonesDone,
-  countMilestonesDone,
-  getMilestoneLifecycle,
-} from "@/lib/milestone-completion";
+  buildProjectNextStep,
+  findCurrentPhase,
+} from "@/lib/project-next-step";
 import { listApiProjectLegalDocuments } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+import { cn } from "@/lib/utils";
 
-type NextStep = {
-  title: string;
-  detail: string;
-  href: string;
-  cta: string;
+const toneBorder: Record<
+  ReturnType<typeof buildProjectNextStep>["tone"],
+  string
+> = {
+  neutral: "border-l-slate-300",
+  sky: "border-l-sky-500",
+  amber: "border-l-amber-500",
+  emerald: "border-l-emerald-500",
+  red: "border-l-red-500",
 };
 
-function buildNextStep(input: {
-  project: Project;
-  milestones: Milestone[];
-  tasks: Task[];
-  ndaPending: boolean;
-}): NextStep {
-  const { project, milestones, tasks, ndaPending } = input;
-  const parents = tasks.filter((t) => !t.parentId);
-  const openApprovals = parents.filter(
-    (t) =>
-      t.requiresClientApproval &&
-      (t.clientApprovalStatus === "pending" || t.authorizedForClient)
-  ).length;
-
-  if (project.status === "completed") {
-    return {
-      title: "Project completed",
-      detail:
-        "All milestones are done. If the client sends a new file or wants more pages, open Client agreement and start the next scope — the project will reopen.",
-      href: `/projects/${project.id}?tab=agreement`,
-      cta: "Start next agreement",
-    };
-  }
-
-  if (ndaPending) {
-    return {
-      title: "Client NDA pending signature",
-      detail:
-        "The client requested a legal NDA. Track it under Client agreement — unsigned NDA blocks production-ready onboarding.",
-      href: `/projects/${project.id}?tab=agreement`,
-      cta: "Open Client agreement",
-    };
-  }
-
-  if (milestones.length === 0) {
-    return {
-      title: "Break the approved work into SDLC milestones",
-      detail:
-        "Client approved the agreement. Next step is Planning → Design → Development as milestones so everyone can see which phase is live.",
-      href: `/projects/${project.id}?tab=work&view=milestones`,
-      cta: "Open Milestones",
-    };
-  }
-
-  const awaitingPay = milestones.find(
-    (m) => getMilestoneLifecycle(m).label === "Awaiting payment"
-  );
-  if (awaitingPay) {
-    return {
-      title: `Payment pending: ${awaitingPay.title}`,
-      detail:
-        "Work is delivered. Mark funding / collect payment so this milestone can show DONE.",
-      href: `/projects/${project.id}?tab=money`,
-      cta: "Open Money",
-    };
-  }
-
-  const active = milestones.find(
-    (m) => !getMilestoneLifecycle(m).done && m.status !== "upcoming"
-  );
-  if (active) {
-    return {
-      title: `Keep moving: ${active.title}`,
-      detail: `This milestone is ${active.progress}% done. Finish tasks → client approve → payment → DONE.`,
-      href: `/projects/${project.id}?tab=work&view=tasks`,
-      cta: "See tasks",
-    };
-  }
-
-  if (openApprovals > 0) {
-    return {
-      title: "Client review waiting",
-      detail: `${openApprovals} item(s) need client approval before you can close the loop.`,
-      href: `/projects/${project.id}?tab=more&view=approvals`,
-      cta: "Open approvals",
-    };
-  }
-
-  if (allMilestonesDone(milestones)) {
-    return {
-      title: "All current milestones are DONE",
-      detail:
-        "If the client wants new pages or changes, send a new agreement. When every agreement and milestone is finished, the project shows Completed.",
-      href: `/projects/${project.id}?tab=agreement`,
-      cta: "Client agreement",
-    };
-  }
-
-  return {
-    title: "Check the client agreement",
-    detail:
-      "Send or review the proposal with the client. New scope additions also land here.",
-    href: `/projects/${project.id}?tab=agreement`,
-    cta: "Open client agreement",
-  };
-}
+const toneBg: Record<ReturnType<typeof buildProjectNextStep>["tone"], string> = {
+  neutral: "bg-muted/20",
+  sky: "bg-sky-500/[0.05]",
+  amber: "bg-amber-500/[0.06]",
+  emerald: "bg-emerald-500/[0.05]",
+  red: "bg-red-500/[0.05]",
+};
 
 export function ProjectHomeTab({
   project,
   tasks,
   milestones,
   onGo,
+  onOpenMilestone,
 }: {
   project: Project;
   tasks: Task[];
   milestones: Milestone[];
-  onGo?: (tab: string) => void;
+  onGo?: (tab: string, view?: string) => void;
+  onOpenMilestone?: (milestoneId: string) => void;
 }) {
   const { workspaceId } = useWorkspaceStore();
   const [ndaPending, setNdaPending] = useState(false);
@@ -154,73 +73,58 @@ export function ProjectHomeTab({
     };
   }, [workspaceId, project.id]);
 
-  const next = buildNextStep({ project, milestones, tasks, ndaPending });
+  const next = buildProjectNextStep({ project, milestones, tasks, ndaPending });
   const parents = tasks.filter((t) => !t.parentId);
   const done = parents.filter((t) => t.status === "done").length;
   const milestonesDone = countMilestonesDone(milestones);
-  const orderedMilestones = [...milestones].sort(
-    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
-  );
-  const currentPhase =
-    orderedMilestones.find((m) => {
-      const life = getMilestoneLifecycle(m);
-      return !life.done && (m.status === "in_progress" || m.progress > 0);
-    }) ??
-    orderedMilestones.find((m) => !getMilestoneLifecycle(m).done) ??
-    null;
+  const currentPhase = findCurrentPhase(milestones);
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionCard
-        title="What should we do next?"
-        description="One clear next step — no hunting through menus."
-        action={
+      <div
+        className={cn(
+          "rounded-md border border-border border-l-4 px-4 py-3",
+          toneBorder[next.tone],
+          toneBg[next.tone]
+        )}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              Next
+            </p>
+            <p className="mt-0.5 text-base font-semibold">{next.title}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{next.detail}</p>
+          </div>
           <Button
             size="sm"
             render={<Link href={next.href} />}
             nativeButton={false}
             onClick={() => {
-              const tab = new URL(next.href, "http://local").searchParams.get("tab");
-              if (tab && onGo) onGo(tab);
+              const url = new URL(next.href, "http://local");
+              const tab = url.searchParams.get("tab");
+              const view = url.searchParams.get("view") ?? undefined;
+              if (tab && onGo) onGo(tab, view);
             }}
           >
             {next.cta}
             <ArrowRight data-icon="inline-end" />
           </Button>
-        }
-      >
-        <p className="text-base font-medium">{next.title}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{next.detail}</p>
-        {currentPhase && project.status !== "completed" ? (
-          <p className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
-            <span className="text-muted-foreground">Current phase: </span>
-            <span className="font-medium">{currentPhase.title}</span>
-            <span className="text-muted-foreground">
-              {" "}
-              · {currentPhase.progress}% — full map on{" "}
-            </span>
-            <Link
-              href={`/projects/${project.id}?tab=lifecycle`}
-              className="font-medium text-foreground underline underline-offset-2"
-            >
-              Lifecycle
-            </Link>
-          </p>
-        ) : null}
-      </SectionCard>
+        </div>
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat
           icon={CheckCircle2}
           label="Delivery"
           value={`${project.progress}%`}
-          hint={`${done}/${parents.length || 0} tasks done`}
+          hint={`${done}/${parents.length || 0} tasks`}
         />
         <Stat
           icon={Hammer}
-          label="Milestones"
+          label="Phases"
           value={`${milestonesDone}/${milestones.length || 0}`}
-          hint="Completed vs planned"
+          hint={currentPhase ? `Now · ${currentPhase.title}` : "Planned"}
         />
         <Stat
           icon={FileText}
@@ -230,17 +134,8 @@ export function ProjectHomeTab({
         />
       </div>
 
-      <ProjectScopeProgress
-        projectId={project.id}
-        deliveryProgress={project.progress}
-        milestones={milestones}
-        variant="panel"
-        scopesHref={`/projects/${project.id}?tab=agreement`}
-      />
-
       <SectionCard
-        title="SDLC map"
-        description="Planning → Design → Development lives on the Lifecycle tab — Home stays focused on the next step."
+        title="Timeline"
         action={
           <Button
             size="sm"
@@ -249,21 +144,29 @@ export function ProjectHomeTab({
             nativeButton={false}
             onClick={() => onGo?.("lifecycle")}
           >
-            Open Lifecycle
-            <ArrowRight data-icon="inline-end" />
+            Lifecycle
           </Button>
         }
       >
-        <p className="text-sm text-muted-foreground">
-          {project.status === "completed"
-            ? "Full lifecycle complete. Phases, sprints, and story are on Lifecycle + Work."
-            : orderedMilestones.length > 0
-              ? `${milestonesDone}/${orderedMilestones.length} phases done${
-                  currentPhase ? ` · now: ${currentPhase.title}` : ""
-                }.`
-              : "After the client agreement is approved, phases appear on the Lifecycle tab."}
-        </p>
+        <PhaseMiniTimeline
+          projectId={project.id}
+          milestones={milestones}
+          currentId={currentPhase?.id}
+          onSelect={(id) => {
+            if (onOpenMilestone) onOpenMilestone(id);
+            else onGo?.("lifecycle");
+          }}
+          compact
+        />
       </SectionCard>
+
+      <ProjectScopeProgress
+        projectId={project.id}
+        deliveryProgress={project.progress}
+        milestones={milestones}
+        variant="panel"
+        scopesHref={`/projects/${project.id}?tab=agreement`}
+      />
     </div>
   );
 }
@@ -286,8 +189,7 @@ function Stat({
         {label}
       </div>
       <p className="mt-1 text-lg font-semibold tabular-nums">{value}</p>
-      <p className="text-xs text-muted-foreground">{hint}</p>
+      <p className="truncate text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }
-

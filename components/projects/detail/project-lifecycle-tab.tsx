@@ -7,17 +7,22 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleDashed,
-  Route,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard } from "@/components/shared/section-card";
 import { MilestoneLifecycleBadges } from "@/components/shared/milestone-badge";
+import { TaskStatusBadge } from "@/components/shared/status-badge";
 import {
   countMilestonesDone,
   getMilestoneLifecycle,
 } from "@/lib/milestone-completion";
+import { findCurrentPhase } from "@/lib/project-next-step";
+import {
+  phaseRailClass,
+  phaseToneBg,
+} from "@/lib/status-colors";
 import {
   listApiProjectSprints,
   type Sprint,
@@ -34,18 +39,6 @@ function orderedPhases(milestones: Milestone[]) {
   );
 }
 
-function findCurrentPhase(milestones: Milestone[]) {
-  const ordered = orderedPhases(milestones);
-  return (
-    ordered.find((m) => {
-      const life = getMilestoneLifecycle(m);
-      return !life.done && (m.status === "in_progress" || m.progress > 0);
-    }) ??
-    ordered.find((m) => !getMilestoneLifecycle(m).done) ??
-    null
-  );
-}
-
 function taskStatusLabel(status: Task["status"]) {
   return status.replace(/_/g, " ");
 }
@@ -54,10 +47,14 @@ export function ProjectLifecycleTab({
   project,
   milestones,
   tasks,
+  onOpenTask,
+  onOpenMilestone,
 }: {
   project: Project;
   milestones: Milestone[];
   tasks: Task[];
+  onOpenTask?: (taskId: string) => void;
+  onOpenMilestone?: (milestoneId: string) => void;
 }) {
   const { workspace } = useWorkspaceStore();
   const phases = orderedPhases(milestones);
@@ -112,30 +109,15 @@ export function ProjectLifecycleTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-md border border-border bg-muted/20 px-3.5 py-3">
-        <p className="text-sm font-medium">Lifecycle</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Each phase opens with its full plan — scope, acceptance,
-          deliverables, sprints, tasks, and money. The live phase opens
-          automatically; click any phase for details.
-        </p>
-      </div>
-
       <SectionCard
         title={
           completed
-            ? "Project lifecycle completed"
+            ? "Completed"
             : current
-              ? "Current phase"
-              : "Waiting for phases"
+              ? "Now"
+              : "Phases"
         }
-        description={
-          completed
-            ? "All phases are done. Click any phase below to review its full plan."
-            : current
-              ? "This phase is in progress — its full plan is open below."
-              : "Approve the client agreement first — phases will show up here."
-        }
+        description={`${doneCount}/${phases.length || 0} done`}
         action={
           current || completed ? (
             <Button
@@ -143,12 +125,12 @@ export function ProjectLifecycleTab({
               variant="outline"
               render={
                 <Link
-                  href={`/projects/${project.id}?tab=work&view=milestones`}
+                  href={`/projects/${project.id}?tab=work&view=timeline`}
                 />
               }
               nativeButton={false}
             >
-              Edit in Work
+              Timeline
               <ArrowRight data-icon="inline-end" />
             </Button>
           ) : (
@@ -157,7 +139,7 @@ export function ProjectLifecycleTab({
               render={<Link href={`/projects/${project.id}?tab=agreement`} />}
               nativeButton={false}
             >
-              Client agreement
+              Agreement
               <ArrowRight data-icon="inline-end" />
             </Button>
           )
@@ -170,58 +152,43 @@ export function ProjectLifecycleTab({
               <MilestoneLifecycleBadges milestone={current} />
             </div>
             <Progress value={current.progress} className="h-2" />
-            <p className="text-xs text-muted-foreground">
-              {doneCount}/{phases.length} phases done · this phase{" "}
-              {current.progress}%
-            </p>
           </div>
         ) : completed ? (
           <div className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400">
             <CheckCircle2 className="size-4 shrink-0" />
-            {doneCount}/{phases.length || doneCount} phases closed · project{" "}
-            {project.progress}% delivered
+            {doneCount} phases · {project.progress}%
           </div>
         ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <CircleDashed className="size-4 shrink-0" />
-            No phases yet — approve the agreement or generate milestones.
+            Waiting for phases
           </div>
         )}
       </SectionCard>
 
-      <SectionCard
-        title="SDLC phases — full plan"
-        description={`${doneCount}/${phases.length || 0} done · click a phase to open its plan`}
-        bodyClassName="p-0"
-      >
+      <SectionCard title="Phases" bodyClassName="p-0">
         {phases.length === 0 ? (
-          <div className="flex flex-col items-start gap-3 px-5 py-8">
-            <p className="text-sm text-muted-foreground">
-              Phases come from the client agreement. After approval, Planning →
-              Design → Development appear here with full detail.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link href={`/projects/${project.id}?tab=agreement`} />}
-                nativeButton={false}
-              >
-                Client agreement
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                render={
-                  <Link
-                    href={`/projects/${project.id}?tab=work&view=milestones`}
-                  />
-                }
-                nativeButton={false}
-              >
-                Create milestones
-              </Button>
-            </div>
+          <div className="flex flex-wrap gap-2 px-5 py-6">
+            <Button
+              size="sm"
+              variant="outline"
+              render={<Link href={`/projects/${project.id}?tab=agreement`} />}
+              nativeButton={false}
+            >
+              Agreement
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              render={
+                <Link
+                  href={`/projects/${project.id}?tab=work&view=milestones`}
+                />
+              }
+              nativeButton={false}
+            >
+              Milestones
+            </Button>
           </div>
         ) : (
           <ul className="divide-y divide-border">
@@ -241,14 +208,16 @@ export function ProjectLifecycleTab({
                 <li
                   key={m.id}
                   className={cn(
-                    life.done && "bg-emerald-500/[0.03]",
-                    isCurrent && !life.done && "bg-foreground/[0.03]"
+                    "border-l-4",
+                    phaseRailClass[life.label],
+                    phaseToneBg[life.label]
                   )}
                 >
                   <button
                     type="button"
-                    className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/30 sm:px-5"
+                    className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 sm:px-5"
                     onClick={() => toggle(m.id)}
+                    onDoubleClick={() => onOpenMilestone?.(m.id)}
                     aria-expanded={open}
                   >
                     <ChevronDown
@@ -259,37 +228,16 @@ export function ProjectLifecycleTab({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={cn(
-                            "text-[11px] font-medium uppercase tracking-wide",
-                            life.done
-                              ? "text-emerald-700 dark:text-emerald-400"
-                              : isCurrent
-                                ? "text-foreground"
-                                : "text-muted-foreground"
-                          )}
-                        >
-                          Phase {i + 1}
-                          {life.done
-                            ? " · DONE"
-                            : isCurrent
-                              ? " · NOW"
-                              : " · NEXT"}
+                        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                          {i + 1}
+                          {life.done ? " · DONE" : isCurrent ? " · NOW" : ""}
                         </span>
                         <MilestoneLifecycleBadges milestone={m} />
                       </div>
                       <p className="mt-1 text-sm font-semibold">{m.title}</p>
                       {!open ? (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                          {m.description ||
-                            (life.done
-                              ? "Completed"
-                              : isCurrent
-                                ? `${m.progress}% in progress — open for full plan`
-                                : "Waiting · open for planned detail")}
-                          {phaseTasks.length
-                            ? ` · ${tasksDone}/${phaseTasks.length} tasks`
-                            : ""}
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {tasksDone}/{phaseTasks.length} tasks
                           {phaseSprints.length
                             ? ` · ${phaseSprints.length} sprint${
                                 phaseSprints.length === 1 ? "" : "s"
@@ -313,7 +261,7 @@ export function ProjectLifecycleTab({
                       tasks={phaseTasks}
                       allTasks={tasks}
                       sprints={phaseSprints}
-                      isCurrent={isCurrent}
+                      onOpenTask={onOpenTask}
                     />
                   ) : null}
                 </li>
@@ -322,12 +270,6 @@ export function ProjectLifecycleTab({
           </ul>
         )}
       </SectionCard>
-
-      <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Route className="size-3.5 shrink-0" />
-        Edit or generate under Work → Milestones or Sprints. This tab shows the
-        clear plan and progress.
-      </p>
     </div>
   );
 }
@@ -338,14 +280,14 @@ function PhasePlan({
   tasks,
   allTasks,
   sprints,
-  isCurrent,
+  onOpenTask,
 }: {
   project: Project;
   milestone: Milestone;
   tasks: Task[];
   allTasks: Task[];
   sprints: Sprint[];
-  isCurrent: boolean;
+  onOpenTask?: (taskId: string) => void;
 }) {
   const currency = milestone.currency || project.currency;
   const deliverables = milestone.deliverables ?? [];
@@ -353,12 +295,6 @@ function PhasePlan({
 
   return (
     <div className="space-y-4 border-t border-border bg-muted/10 px-4 py-4 sm:px-5">
-      {isCurrent ? (
-        <p className="rounded-md border border-border bg-card px-3 py-2 text-xs font-medium">
-          In progress — this phase is currently being executed.
-        </p>
-      ) : null}
-
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Meta
           label="Due"
@@ -455,9 +391,7 @@ function PhasePlan({
           </Button>
         </div>
         {sprints.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No sprint linked yet. Create under Work → Sprints.
-          </p>
+          <p className="text-sm text-muted-foreground">No sprints yet.</p>
         ) : (
           <ul className="space-y-2">
             {sprints.map((sp) => (
@@ -513,9 +447,7 @@ function PhasePlan({
           </Button>
         </div>
         {tasks.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No tasks on this phase yet.
-          </p>
+          <p className="text-sm text-muted-foreground">No tasks yet.</p>
         ) : (
           <ul className="divide-y divide-border rounded-md border border-border bg-card">
             {tasks.map((t) => {
@@ -523,41 +455,35 @@ function PhasePlan({
                 .filter((s) => s.parentId === t.id)
                 .sort((a, b) => a.order - b.order);
               return (
-                <li key={t.id} className="px-3 py-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    className="flex w-full flex-wrap items-start justify-between gap-2 px-3 py-2.5 text-left hover:bg-muted/30"
+                    onClick={() => onOpenTask?.(t.id)}
+                  >
                     <div className="min-w-0">
                       <p className="text-sm font-medium">{t.title}</p>
-                      {t.description ? (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                          {t.description}
-                        </p>
-                      ) : null}
                       <p className="mt-1 text-xs text-muted-foreground">
                         {t.assigneeName || "Unassigned"}
-                        {t.dueDate ? ` · due ${formatShortDate(t.dueDate)}` : ""}
+                        {t.dueDate ? ` · ${formatShortDate(t.dueDate)}` : ""}
                       </p>
                     </div>
-                    <Badge
-                      variant={t.status === "done" ? "secondary" : "outline"}
-                      className="capitalize"
-                    >
-                      {taskStatusLabel(t.status)}
-                    </Badge>
-                  </div>
+                    <TaskStatusBadge status={t.status} />
+                  </button>
                   {subs.length ? (
-                    <ul className="mt-2 space-y-1 border-l border-border pl-3">
+                    <ul className="space-y-1 border-l border-border pb-2 pl-3 ml-3">
                       {subs.map((s) => (
-                        <li
-                          key={s.id}
-                          className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="text-muted-foreground">
-                            {s.title}
-                            {s.assigneeName ? ` · ${s.assigneeName}` : ""}
-                          </span>
-                          <span className="capitalize text-muted-foreground">
-                            {taskStatusLabel(s.status)}
-                          </span>
+                        <li key={s.id}>
+                          <button
+                            type="button"
+                            className="flex w-full flex-wrap items-center justify-between gap-2 px-1 py-1 text-left text-xs hover:bg-muted/30"
+                            onClick={() => onOpenTask?.(s.id)}
+                          >
+                            <span className="text-muted-foreground">{s.title}</span>
+                            <span className="capitalize text-muted-foreground">
+                              {taskStatusLabel(s.status)}
+                            </span>
+                          </button>
                         </li>
                       ))}
                     </ul>

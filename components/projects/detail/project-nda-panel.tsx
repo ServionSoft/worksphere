@@ -132,7 +132,7 @@ export function ProjectNdaPanel({ project }: { project: Project }) {
   return (
     <SectionCard
       title="Client NDA"
-      description="Legal confidentiality package. Unsigned NDA blocks production-ready onboarding."
+      description="Unsigned NDA blocks production-ready."
       action={
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void reload()}>
           Refresh

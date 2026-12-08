@@ -43,6 +43,7 @@ import { formatShortDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import type { Priority, Project, Task, TaskStatus } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 type SortKey = "title" | "dueDate" | "priority" | "status";
@@ -64,9 +65,13 @@ const priorityRank: Record<Priority, number> = {
 
 interface ProjectTaskTableProps {
   project: Project;
+  onOpenTask?: (taskId: string) => void;
 }
 
-export function ProjectTaskTable({ project }: ProjectTaskTableProps) {
+export function ProjectTaskTable({
+  project,
+  onOpenTask,
+}: ProjectTaskTableProps) {
   const { tasks, updateTaskStatus, updateTask, addTask, deleteTask, team } =
     useWorkspaceStore();
   const [query, setQuery] = useState("");
@@ -259,7 +264,14 @@ export function ProjectTaskTable({ project }: ProjectTaskTableProps) {
   function renderTaskRow(task: Task, opts: { isSubtask?: boolean; kids?: Task[]; open?: boolean }) {
     const { isSubtask = false, kids = [], open = false } = opts;
     return (
-      <TableRow key={task.id} className={isSubtask ? "bg-muted/20" : undefined}>
+      <TableRow
+        key={task.id}
+        className={cn(
+          isSubtask ? "bg-muted/20" : undefined,
+          onOpenTask && "cursor-pointer"
+        )}
+        onDoubleClick={() => onOpenTask?.(task.id)}
+      >
         <TableCell>
           {!isSubtask && kids.length ? (
             <Button
