@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, FileText, Hammer, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared/section-card";
@@ -10,8 +11,11 @@ import {
   countMilestonesDone,
   getMilestoneLifecycle,
 } from "@/lib/milestone-completion";
+import { listApiProjectLegalDocuments } from "@/lib/api/workspace-api";
+import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 type NextStep = {
   title: string;
@@ -24,8 +28,9 @@ function buildNextStep(input: {
   project: Project;
   milestones: Milestone[];
   tasks: Task[];
+  ndaPending: boolean;
 }): NextStep {
-  const { project, milestones, tasks } = input;
+  const { project, milestones, tasks, ndaPending } = input;
   const parents = tasks.filter((t) => !t.parentId);
   const openApprovals = parents.filter(
     (t) =>
@@ -40,6 +45,16 @@ function buildNextStep(input: {
         "All milestones are done. If the client sends a new file or wants more pages, open Client agreement and start the next scope — the project will reopen.",
       href: `/projects/${project.id}?tab=agreement`,
       cta: "Start next agreement",
+    };
+  }
+
+  if (ndaPending) {
+    return {
+      title: "Client NDA pending signature",
+      detail:
+        "The client requested a legal NDA. Track it under Client agreement — unsigned NDA blocks production-ready onboarding.",
+      href: `/projects/${project.id}?tab=agreement`,
+      cta: "Open Client agreement",
     };
   }
 
@@ -117,7 +132,29 @@ export function ProjectHomeTab({
   milestones: Milestone[];
   onGo?: (tab: string) => void;
 }) {
-  const next = buildNextStep({ project, milestones, tasks });
+  const { workspaceId } = useWorkspaceStore();
+  const [ndaPending, setNdaPending] = useState(false);
+
+  useEffect(() => {
+    if (!isApiDataSource() || !workspaceId) {
+      setNdaPending(false);
+      return;
+    }
+    let cancelled = false;
+    void listApiProjectLegalDocuments(workspaceId, project.id)
+      .then((rows) => {
+        if (cancelled) return;
+        setNdaPending(rows.some((d) => d.status === "pending_client"));
+      })
+      .catch(() => {
+        if (!cancelled) setNdaPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, project.id]);
+
+  const next = buildNextStep({ project, milestones, tasks, ndaPending });
   const parents = tasks.filter((t) => !t.parentId);
   const done = parents.filter((t) => t.status === "done").length;
   const milestonesDone = countMilestonesDone(milestones);

@@ -365,12 +365,128 @@ export interface ProjectOnboarding {
     budgetSynced: boolean;
     timelineConfirmed: boolean;
     kickoffNoted: boolean;
+    ndaSigned: boolean;
   };
   readyAt: string | null;
   activeBaselineId: string | null;
   productionPlanBaselineId: string | null;
   productionReady: boolean;
   missingSteps: string[];
+}
+
+export interface LegalDocument {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  clientId: string;
+  docType: string;
+  title: string;
+  bodyText: string;
+  fileDocumentId: string | null;
+  status: "draft" | "pending_client" | "signed" | "void" | string;
+  createdByProfileId: string;
+  sentAt: string | null;
+  signedAt: string | null;
+  signedByProfileId: string | null;
+  signerName: string | null;
+  signerEmail: string | null;
+  signNote: string;
+  voidedAt: string | null;
+  voidReason: string;
+  createdAt: string;
+  updatedAt: string;
+  projectName?: string;
+}
+
+export function listApiProjectLegalDocuments(
+  workspaceId: string,
+  projectId: string
+) {
+  return apiFetch<LegalDocument[]>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/legal-documents`,
+    { workspaceId }
+  );
+}
+
+export function listApiWorkspaceLegalDocuments(
+  workspaceId: string,
+  status?: string
+) {
+  const q = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiFetch<LegalDocument[]>(
+    `/api/workspaces/${workspaceId}/legal-documents${q}`,
+    { workspaceId }
+  );
+}
+
+export function getApiLegalDocument(workspaceId: string, docId: string) {
+  return apiFetch<LegalDocument>(
+    `/api/workspaces/${workspaceId}/legal-documents/${docId}`,
+    { workspaceId }
+  );
+}
+
+export function createApiLegalDocument(
+  workspaceId: string,
+  projectId: string,
+  body: {
+    docType?: "nda";
+    title: string;
+    bodyText: string;
+    fileDocumentId?: string | null;
+    sendNow?: boolean;
+  }
+) {
+  return apiFetch<LegalDocument>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/legal-documents`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function sendApiLegalDocument(workspaceId: string, docId: string) {
+  return apiFetch<LegalDocument>(
+    `/api/workspaces/${workspaceId}/legal-documents/${docId}/send`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function acceptApiLegalDocument(
+  workspaceId: string,
+  docId: string,
+  body: {
+    accepted: true;
+    signerName?: string;
+    signerEmail?: string;
+    note?: string;
+  }
+) {
+  return apiFetch<LegalDocument>(
+    `/api/workspaces/${workspaceId}/legal-documents/${docId}/accept`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function voidApiLegalDocument(
+  workspaceId: string,
+  docId: string,
+  reason?: string
+) {
+  return apiFetch<LegalDocument>(
+    `/api/workspaces/${workspaceId}/legal-documents/${docId}/void`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ reason }),
+    }
+  );
 }
 
 export function getApiProjectBaseline(workspaceId: string, projectId: string) {

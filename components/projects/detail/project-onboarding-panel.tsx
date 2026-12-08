@@ -23,6 +23,7 @@ const STEP_LABELS: Record<string, string> = {
   pmAssigned: "Project manager assigned",
   budgetSynced: "Contract budget synced",
   timelineConfirmed: "Timeline confirmed with baseline",
+  ndaSigned: "Client NDA signed",
   kickoffNoted: "Kickoff notes recorded (optional)",
 };
 
@@ -137,6 +138,7 @@ export function ProjectOnboardingPanel({ project }: { project: Project }) {
                         busy ||
                         key === "baselineLinked" ||
                         key === "pmAssigned" ||
+                        key === "ndaSigned" ||
                         onboarding.productionReady
                       }
                       onCheckedChange={(v) => void toggle(key, Boolean(v))}

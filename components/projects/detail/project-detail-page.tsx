@@ -29,6 +29,7 @@ import { ProjectGantt } from "@/components/projects/detail/project-gantt";
 import { ProjectMilestones } from "@/components/projects/detail/project-milestones";
 import { ProjectScopeTab } from "@/components/projects/detail/project-scope-tab";
 import { ProjectProposalStudio } from "@/components/projects/detail/project-proposal-studio";
+import { ProjectNdaPanel } from "@/components/projects/detail/project-nda-panel";
 import { ProjectOnboardingPanel } from "@/components/projects/detail/project-onboarding-panel";
 import { ProjectResourceBoard } from "@/components/projects/detail/project-resource-board";
 import { ProductionPlanStudio } from "@/components/projects/detail/production-plan-studio";
@@ -382,10 +383,14 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <p className="mt-0.5 text-xs text-muted-foreground">
               This is what you send the client: proposals, prices, and milestone
               packages. When they approve, work can start. New scope additions
-              also show up here.
+              also show up here. NDA lives here too — unsigned NDA blocks
+              production-ready onboarding.
             </p>
           </div>
-          <ProjectProposalStudio project={project} />
+          <div className="space-y-4">
+            <ProjectNdaPanel project={project} />
+            <ProjectProposalStudio project={project} />
+          </div>
         </TabsContent>
 
         <TabsContent value="lifecycle" className="mt-4">

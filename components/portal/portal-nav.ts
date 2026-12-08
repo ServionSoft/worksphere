@@ -31,6 +31,7 @@ export const clientNavGroups: SidebarNavGroup[] = [
       { title: "Dashboard", href: "/client/dashboard", icon: LayoutDashboard },
       { title: "My Projects", href: "/client/projects", icon: FolderKanban },
       { title: "Proposals", href: "/client/proposals", icon: FileText },
+      { title: "Legal", href: "/client/legal", icon: FileText },
       { title: "Approvals", href: "/client/approvals", icon: BadgeCheck },
     ],
   },
