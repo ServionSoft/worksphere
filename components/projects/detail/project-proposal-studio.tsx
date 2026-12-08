@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { downloadProposalPdf } from "@/lib/proposal-pdf";
 import type { Project } from "@/lib/types";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 
@@ -50,7 +51,7 @@ const statusLabel: Record<string, string> = {
 };
 
 export function ProjectProposalStudio({ project }: { project: Project }) {
-  const { workspaceId } = useWorkspaceStore();
+  const { workspaceId, workspace } = useWorkspaceStore();
   const apiMode = isApiDataSource();
   const [versions, setVersions] = useState<ScopeVersion[]>([]);
   const [active, setActive] = useState<ScopeVersion | null>(null);
@@ -330,6 +331,33 @@ export function ProjectProposalStudio({ project }: { project: Project }) {
             {canRevise ? (
               <Button size="sm" disabled={busy || aiBusy} onClick={() => void revise()}>
                 Create revision
+              </Button>
+            ) : null}
+            {active ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || aiBusy}
+                onClick={() => {
+                  try {
+                    downloadProposalPdf({
+                      version: active,
+                      projectName: project.name,
+                      clientName: project.clientName,
+                      agencyName: workspace?.name,
+                      includeInternalBudgets: true,
+                    });
+                    toast.success("PDF downloaded");
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not generate PDF"
+                    );
+                  }
+                }}
+              >
+                Download PDF
               </Button>
             ) : null}
           </div>

@@ -63,6 +63,19 @@ type Row =
       hasChildren: boolean;
     }
   | {
+      kind: "sprint-group";
+      key: string;
+      projectId: string;
+      sprintId: string | null;
+      collapseKey: string;
+      title: string;
+      startDate: string | null;
+      endDate: string | null;
+      taskCount: number;
+      colorIndex: number;
+      depth: number;
+    }
+  | {
       kind: "task";
       key: string;
       projectId: string;
@@ -121,6 +134,9 @@ export function WorkspaceGantt({
   const [collapsedMilestones, setCollapsedMilestones] = useState<Set<string>>(
     () => new Set()
   );
+  const [collapsedSprintGroups, setCollapsedSprintGroups] = useState<
+    Set<string>
+  >(() => new Set());
   const [expandedTasks, setExpandedTasks] = useState<Set<string>>(
     () => new Set()
   );
@@ -178,8 +194,118 @@ export function WorkspaceGantt({
     return byProject;
   }, [sprints]);
 
+  const sprintColorIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    const ordered = [...sprints].sort(
+      (a, b) =>
+        (a.startDate || "").localeCompare(b.startDate || "") ||
+        a.sprintNumber - b.sprintNumber
+    );
+    ordered.forEach((s, i) => map.set(s.id, i));
+    return map;
+  }, [sprints]);
+
   const rows = useMemo(() => {
     const out: Row[] = [];
+
+    const pushTaskTree = (
+      projectId: string,
+      parent: Task,
+      depth: number,
+      sprintId: string | null
+    ) => {
+      const kids = childrenByParent.get(parent.id) ?? [];
+      out.push({
+        kind: "task",
+        key: `t-${parent.id}`,
+        projectId,
+        task: parent,
+        depth,
+        hasChildren: kids.length > 0,
+        sprintId,
+      });
+      if (expandedTasks.has(parent.id)) {
+        for (const child of kids) {
+          out.push({
+            kind: "task",
+            key: `t-${child.id}`,
+            projectId,
+            task: child,
+            depth: depth + 1,
+            hasChildren: false,
+            sprintId: child.sprintId ?? sprintId,
+          });
+        }
+      }
+    };
+
+    const pushSprintGroups = (
+      projectId: string,
+      scopeKey: string,
+      parentTasks: Task[],
+      scopeSprints: Sprint[],
+      depth: number
+    ) => {
+      const used = new Set<string>();
+      const groups: Array<{
+        sprint: Sprint | null;
+        tasks: Task[];
+        collapseKey: string;
+      }> = [];
+
+      for (const sp of scopeSprints) {
+        const spTasks = parentTasks.filter((t) => t.sprintId === sp.id);
+        for (const t of spTasks) used.add(t.id);
+        groups.push({
+          sprint: sp,
+          tasks: spTasks,
+          collapseKey: `sg-${scopeKey}-${sp.id}`,
+        });
+      }
+
+      const unassigned = parentTasks.filter((t) => !used.has(t.id));
+      if (unassigned.length > 0 || scopeSprints.length === 0) {
+        if (unassigned.length > 0) {
+          groups.push({
+            sprint: null,
+            tasks: unassigned,
+            collapseKey: `sg-${scopeKey}-none`,
+          });
+        }
+      }
+
+      for (const group of groups) {
+        const sp = group.sprint;
+        const datePool = group.tasks.flatMap((t) => {
+          const kids = childrenByParent.get(t.id) ?? [];
+          return [t, ...kids].flatMap((x) =>
+            [x.startDate, x.dueDate].filter(Boolean)
+          );
+        });
+        if (sp?.startDate) datePool.push(sp.startDate);
+        if (sp?.endDate) datePool.push(sp.endDate);
+
+        out.push({
+          kind: "sprint-group",
+          key: group.collapseKey,
+          projectId,
+          sprintId: sp?.id ?? null,
+          collapseKey: group.collapseKey,
+          title: sp?.name ?? "No sprint",
+          startDate: sp?.startDate ?? minIso(datePool),
+          endDate: sp?.endDate ?? maxIso(datePool),
+          taskCount: group.tasks.length,
+          colorIndex: sp ? sprintColorIndex.get(sp.id) ?? 0 : -1,
+          depth,
+        });
+
+        if (collapsedSprintGroups.has(group.collapseKey)) continue;
+        for (const parent of group.tasks) {
+          pushTaskTree(projectId, parent, depth + 1, sp?.id ?? null);
+        }
+      }
+    };
+
     const sortedProjects = [...projects]
       .filter((p) => !p.archived)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -213,6 +339,13 @@ export function WorkspaceGantt({
         );
 
       const assigned = new Set<string>();
+      const allProjectSprints = [...sprints]
+        .filter((s) => s.projectId === project.id)
+        .sort(
+          (a, b) =>
+            (a.startDate || "").localeCompare(b.startDate || "") ||
+            a.sprintNumber - b.sprintNumber
+        );
 
       for (const m of projectMilestones) {
         const milestoneTasks = tasks
@@ -238,6 +371,12 @@ export function WorkspaceGantt({
         const startDate = minIso(datePool);
         const endDate = maxIso(datePool);
 
+        const milestoneSprints = allProjectSprints.filter(
+          (s) => s.milestoneId === m.id
+        );
+        const hasGroups =
+          milestoneTasks.length > 0 || milestoneSprints.length > 0;
+
         const open = !collapsedMilestones.has(m.id);
         out.push({
           kind: "milestone",
@@ -249,36 +388,18 @@ export function WorkspaceGantt({
           status: m.status,
           startDate,
           endDate,
-          hasChildren: milestoneTasks.length > 0,
+          hasChildren: hasGroups,
         });
 
         if (!open) continue;
 
-        for (const parent of milestoneTasks) {
-          const kids = childrenByParent.get(parent.id) ?? [];
-          out.push({
-            kind: "task",
-            key: `t-${parent.id}`,
-            projectId: project.id,
-            task: parent,
-            depth: 1,
-            hasChildren: kids.length > 0,
-            sprintId: parent.sprintId ?? null,
-          });
-          if (expandedTasks.has(parent.id)) {
-            for (const child of kids) {
-              out.push({
-                kind: "task",
-                key: `t-${child.id}`,
-                projectId: project.id,
-                task: child,
-                depth: 2,
-                hasChildren: false,
-                sprintId: child.sprintId ?? parent.sprintId ?? null,
-              });
-            }
-          }
-        }
+        pushSprintGroups(
+          project.id,
+          m.id,
+          milestoneTasks,
+          milestoneSprints,
+          1
+        );
       }
 
       const orphans = tasks
@@ -293,30 +414,20 @@ export function WorkspaceGantt({
             a.startDate.localeCompare(b.startDate) || a.order - b.order
         );
 
-      for (const parent of orphans) {
-        const kids = childrenByParent.get(parent.id) ?? [];
-        out.push({
-          kind: "task",
-          key: `t-${parent.id}`,
-          projectId: project.id,
-          task: parent,
-          depth: 0,
-          hasChildren: kids.length > 0,
-          sprintId: parent.sprintId ?? null,
-        });
-        if (expandedTasks.has(parent.id)) {
-          for (const child of kids) {
-            out.push({
-              kind: "task",
-              key: `t-${child.id}`,
-              projectId: project.id,
-              task: child,
-              depth: 1,
-              hasChildren: false,
-              sprintId: child.sprintId ?? parent.sprintId ?? null,
-            });
-          }
-        }
+      if (orphans.length > 0) {
+        const orphanSprintIds = new Set(
+          orphans.map((t) => t.sprintId).filter(Boolean) as string[]
+        );
+        const orphanSprints = allProjectSprints.filter((s) =>
+          orphanSprintIds.has(s.id)
+        );
+        pushSprintGroups(
+          project.id,
+          `orphan-${project.id}`,
+          orphans,
+          orphanSprints,
+          0
+        );
       }
     }
     return out;
@@ -324,9 +435,12 @@ export function WorkspaceGantt({
     projects,
     tasks,
     milestones,
+    sprints,
     projectSprints,
+    sprintColorIndex,
     collapsedProjects,
     collapsedMilestones,
+    collapsedSprintGroups,
     expandedTasks,
     childrenByParent,
     singleProject,
@@ -601,6 +715,15 @@ export function WorkspaceGantt({
     });
   }
 
+  function toggleSprintGroup(collapseKey: string) {
+    setCollapsedSprintGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(collapseKey)) next.delete(collapseKey);
+      else next.add(collapseKey);
+      return next;
+    });
+  }
+
   function toggleTask(taskId: string) {
     setExpandedTasks((prev) => {
       const next = new Set(prev);
@@ -769,10 +892,59 @@ export function WorkspaceGantt({
                   </div>
                 );
               }
+              if (row.kind === "sprint-group") {
+                const open = !collapsedSprintGroups.has(row.collapseKey);
+                const linked =
+                  activeSprintId != null && row.sprintId === activeSprintId;
+                return (
+                  <div
+                    key={row.key}
+                    className={cn(
+                      "flex items-center gap-1 border-b border-border bg-sky-50/50 px-2",
+                      linked && "bg-sky-500/15"
+                    )}
+                    style={{
+                      height: ROW_H,
+                      paddingLeft: 8 + row.depth * 14,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="rounded p-0.5 hover:bg-muted"
+                      onClick={() => toggleSprintGroup(row.collapseKey)}
+                      aria-label={open ? "Collapse sprint" : "Expand sprint"}
+                    >
+                      {open ? (
+                        <ChevronDown className="size-3.5 text-sky-700" />
+                      ) : (
+                        <ChevronRight className="size-3.5 text-sky-700" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left hover:opacity-80"
+                      onClick={() => {
+                        if (row.sprintId) {
+                          setActiveSprintId((prev) =>
+                            prev === row.sprintId ? null : row.sprintId
+                          );
+                        }
+                      }}
+                    >
+                      <p className="truncate text-xs font-semibold text-sky-900">
+                        {row.title}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground tabular-nums">
+                        {row.taskCount} task{row.taskCount === 1 ? "" : "s"}
+                        {row.startDate && row.endDate
+                          ? ` · ${formatShortDate(row.startDate)} → ${formatShortDate(row.endDate)}`
+                          : ""}
+                      </p>
+                    </button>
+                  </div>
+                );
+              }
               const task = displayTask(row.task);
-              const sprint = row.sprintId
-                ? sprintById.get(row.sprintId)
-                : null;
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
               return (
@@ -812,9 +984,6 @@ export function WorkspaceGantt({
                   >
                     <p className="truncate text-xs font-medium">{task.title}</p>
                     <p className="truncate text-[10px] text-muted-foreground tabular-nums">
-                      {sprint ? (
-                        <span className="text-sky-700">{sprint.name} · </span>
-                      ) : null}
                       {formatShortDate(task.startDate)} –{" "}
                       {formatShortDate(task.dueDate)}
                     </p>
@@ -951,6 +1120,39 @@ export function WorkspaceGantt({
                     className="absolute inset-x-0 border-b border-border bg-muted/15"
                     style={{ top, height }}
                   />
+                );
+              }
+
+              if (row.kind === "sprint-group") {
+                const linked =
+                  activeSprintId != null && row.sprintId === activeSprintId;
+                return (
+                  <div
+                    key={row.key}
+                    className={cn(
+                      "absolute inset-x-0 border-b border-border bg-sky-50/30",
+                      linked && "bg-sky-500/10"
+                    )}
+                    style={{ top, height }}
+                  >
+                    {row.startDate && row.endDate ? (
+                      <div
+                        className={cn(
+                          "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-full px-2 text-[10px] font-semibold shadow-sm",
+                          row.colorIndex >= 0
+                            ? sprintColor(row.colorIndex)
+                            : "bg-slate-400 text-white"
+                        )}
+                        style={{
+                          ...barGeometry(row.startDate, row.endDate),
+                          height: 22,
+                        }}
+                        title={row.title}
+                      >
+                        <span className="truncate">{row.title}</span>
+                      </div>
+                    ) : null}
+                  </div>
                 );
               }
 

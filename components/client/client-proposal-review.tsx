@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, Check, MessageSquareWarning, Sparkles, X } from "lucide-react";
+import {
+  Bot,
+  Check,
+  FileDown,
+  MessageSquareWarning,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ProposalPreview } from "@/components/projects/detail/project-proposal-studio";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +46,7 @@ import {
 } from "@/lib/client-proposal-decision";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { downloadProposalPdf } from "@/lib/proposal-pdf";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { cn } from "@/lib/utils";
 
@@ -165,7 +173,7 @@ export function ClientProposalList() {
 }
 
 export function ClientProposalDetail({ versionId }: { versionId: string }) {
-  const { workspaceId } = useWorkspaceStore();
+  const { workspaceId, workspace, projects } = useWorkspaceStore();
   const [version, setVersion] = useState<ScopeVersion | null>(null);
   const [baseline, setBaseline] = useState<ContractBaseline | null>(null);
   const [approveNote, setApproveNote] = useState("");
@@ -402,6 +410,34 @@ export function ClientProposalDetail({ versionId }: { versionId: string }) {
             <Badge variant={statusTone(status)}>
               {statusLabel[status] ?? status}
             </Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!version) return;
+                try {
+                  const project = projects.find(
+                    (p) => p.id === version.projectId
+                  );
+                  downloadProposalPdf({
+                    version,
+                    projectName: project?.name,
+                    clientName: project?.clientName,
+                    agencyName: workspace?.name,
+                  });
+                  toast.success("PDF downloaded");
+                } catch (err) {
+                  toast.error(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not generate PDF"
+                  );
+                }
+              }}
+            >
+              <FileDown className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Download PDF
+            </Button>
             <Button
               size="sm"
               variant="outline"
