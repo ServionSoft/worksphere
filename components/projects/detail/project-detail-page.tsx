@@ -392,6 +392,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           <ProjectLifecycleTab
             project={project}
             milestones={projectMilestones}
+            tasks={projectTasks}
           />
         </TabsContent>
 
