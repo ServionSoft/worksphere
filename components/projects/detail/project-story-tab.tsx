@@ -13,7 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard } from "@/components/shared/section-card";
-import { MilestoneStatusBadge } from "@/components/shared/milestone-badge";
+import { MilestoneLifecycleBadges } from "@/components/shared/milestone-badge";
 import {
   fetchApiWorkPackages,
   listApiProjectSprints,
@@ -76,7 +76,7 @@ function MilestoneStoryCard({
           <span className="text-xs tabular-nums text-muted-foreground">
             {m.progress}%
           </span>
-          <MilestoneStatusBadge status={m.status} />
+          <MilestoneLifecycleBadges milestone={m} />
         </div>
       </div>
 

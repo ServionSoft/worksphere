@@ -1,4 +1,5 @@
 import type { ScopeVersion, ScopeVersionStatus } from "@/lib/api/workspace-api";
+import { countMilestonesDone } from "./milestone-completion";
 import type { Milestone } from "@/lib/types";
 
 const ACTIVE_STATUSES: ScopeVersionStatus[] = [
@@ -50,9 +51,7 @@ export function summarizeProjectScopeProgress(input: {
       : Math.round((approvedCount / packageTotal) * 100);
 
   const milestonesTotal = input.milestones.length;
-  const milestonesCompleted = input.milestones.filter(
-    (m) => m.status === "completed" || m.progress >= 100
-  ).length;
+  const milestonesCompleted = countMilestonesDone(input.milestones);
   const milestonePct =
     milestonesTotal === 0
       ? 0

@@ -312,13 +312,29 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
           scopesHref={`/projects/${project.id}?tab=agreement`}
         />
         <p className="text-xs text-muted-foreground">
-          Flow: <span className="text-foreground">Client agreement</span> →{" "}
-          <span className="text-foreground">Work</span> →{" "}
-          <span className="text-foreground">Team</span> →{" "}
-          <span className="text-foreground">Approvals</span>
-          {project.budget > 0
-            ? ` · Budget ${formatCurrency(project.budget, project.currency, true)}`
-            : null}
+          {project.status === "completed" ? (
+            <>
+              <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                Project completed
+              </span>
+              {" · "}
+              Client can still send a new file / scope — open Client agreement to
+              start the next cycle.
+            </>
+          ) : (
+            <>
+              Cycle:{" "}
+              <span className="text-foreground">Agree</span> →{" "}
+              <span className="text-foreground">Work</span> →{" "}
+              <span className="text-foreground">Approve</span> →{" "}
+              <span className="text-foreground">Payment / DONE</span>
+              {" · "}
+              New pages = new agreement + new milestones
+              {project.budget > 0
+                ? ` · Budget ${formatCurrency(project.budget, project.currency, true)}`
+                : null}
+            </>
+          )}
         </p>
       </div>
 

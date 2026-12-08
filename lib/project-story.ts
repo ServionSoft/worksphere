@@ -3,6 +3,7 @@ import type {
   ScopeVersion,
   Sprint,
 } from "@/lib/api/workspace-api";
+import { getMilestoneLifecycle } from "./milestone-completion";
 import type { DeveloperAssignment, WorkSubmissionVersion } from "@/lib/portal-types";
 import type { Milestone, Project, Task } from "@/lib/types";
 import type { MarketplaceWorkPackage } from "@/lib/work-package-types";
@@ -343,7 +344,7 @@ export function composeProjectStory(input: {
       scopesApproved,
       scopesTotal: Math.max(scopesVisible, scopesApproved),
       milestonesDone: projectMilestones.filter(
-        (m) => m.status === "completed" || Boolean(m.deliveryApprovedAt)
+        (m) => getMilestoneLifecycle(m).done
       ).length,
       milestonesTotal: projectMilestones.length,
       sprintsDone: projectSprints.filter((s) => s.status === "completed").length,

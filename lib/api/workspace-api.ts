@@ -1424,10 +1424,12 @@ export function fetchApiDeveloperReviews(
   }
 ) {
   const params = new URLSearchParams();
-  if (query?.milestoneId) params.set("milestoneId", query.milestoneId);
-  if (query?.developerId) params.set("developerId", query.developerId);
-  if (query?.moderationStatus)
-    params.set("moderationStatus", query.moderationStatus);
+  if (query?.milestoneId?.trim())
+    params.set("milestoneId", query.milestoneId.trim());
+  if (query?.developerId?.trim())
+    params.set("developerId", query.developerId.trim());
+  if (query?.moderationStatus?.trim())
+    params.set("moderationStatus", query.moderationStatus.trim());
   const qs = params.toString();
   return apiFetch<DeveloperReviewDto[]>(
     `/api/workspaces/${workspaceId}/reviews${qs ? `?${qs}` : ""}`,

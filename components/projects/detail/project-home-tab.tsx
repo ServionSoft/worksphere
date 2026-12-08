@@ -5,8 +5,13 @@ import { ArrowRight, CheckCircle2, CircleDashed, FileText, Hammer, Users } from 
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { SectionCard } from "@/components/shared/section-card";
-import { MilestoneStatusBadge } from "@/components/shared/milestone-badge";
+import { MilestoneLifecycleBadges } from "@/components/shared/milestone-badge";
 import { ProjectScopeProgress } from "@/components/shared/project-scope-progress";
+import {
+  allMilestonesDone,
+  countMilestonesDone,
+  getMilestoneLifecycle,
+} from "@/lib/milestone-completion";
 import { formatCurrency, formatShortDate } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
 
@@ -30,6 +35,16 @@ function buildNextStep(input: {
       (t.clientApprovalStatus === "pending" || t.authorizedForClient)
   ).length;
 
+  if (project.status === "completed") {
+    return {
+      title: "Project completed",
+      detail:
+        "All milestones are done. If the client sends a new file or wants more pages, open Client agreement and start the next scope — the project will reopen.",
+      href: `/projects/${project.id}?tab=agreement`,
+      cta: "Start next agreement",
+    };
+  }
+
   if (milestones.length === 0) {
     return {
       title: "Break the approved work into milestones",
@@ -40,11 +55,26 @@ function buildNextStep(input: {
     };
   }
 
-  const active = milestones.find((m) => m.status === "in_progress");
+  const awaitingPay = milestones.find(
+    (m) => getMilestoneLifecycle(m).label === "Awaiting payment"
+  );
+  if (awaitingPay) {
+    return {
+      title: `Payment pending: ${awaitingPay.title}`,
+      detail:
+        "Work is delivered. Mark funding / collect payment so this milestone can show DONE.",
+      href: `/projects/${project.id}?tab=money`,
+      cta: "Open Money",
+    };
+  }
+
+  const active = milestones.find(
+    (m) => !getMilestoneLifecycle(m).done && m.status !== "upcoming"
+  );
   if (active) {
     return {
       title: `Keep moving: ${active.title}`,
-      detail: `This milestone is ${active.progress}% done. Assign people and finish the open tasks.`,
+      detail: `This milestone is ${active.progress}% done. Finish tasks → client approve → payment → DONE.`,
       href: `/projects/${project.id}?tab=work&view=tasks`,
       cta: "See tasks",
     };
@@ -59,12 +89,13 @@ function buildNextStep(input: {
     };
   }
 
-  if (project.progress >= 100) {
+  if (allMilestonesDone(milestones)) {
     return {
-      title: "Project delivery looks complete",
-      detail: "Confirm final client sign-off and close the project when ready.",
+      title: "All current milestones are DONE",
+      detail:
+        "If the client wants new pages or changes, send a new agreement. When every agreement and milestone is finished, the project shows Completed.",
       href: `/projects/${project.id}?tab=agreement`,
-      cta: "Review agreement",
+      cta: "Client agreement",
     };
   }
 
@@ -91,9 +122,7 @@ export function ProjectHomeTab({
   const next = buildNextStep({ project, milestones, tasks });
   const parents = tasks.filter((t) => !t.parentId);
   const done = parents.filter((t) => t.status === "done").length;
-  const milestonesDone = milestones.filter(
-    (m) => m.status === "completed" || m.progress >= 100
-  ).length;
+  const milestonesDone = countMilestonesDone(milestones);
 
   return (
     <div className="flex flex-col gap-4">
@@ -148,41 +177,83 @@ export function ProjectHomeTab({
         scopesHref={`/projects/${project.id}?tab=agreement`}
       />
 
-      <SectionCard
-        title="How this project works"
-        description="Remember these 4 steps — everything else is detail."
-      >
-        <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <HowStep
-            n={1}
-            title="Client agreement"
-            body="Send proposal. Client approves or asks changes."
-            href={`/projects/${project.id}?tab=agreement`}
-          />
-          <HowStep
-            n={2}
-            title="Work plan"
-            body="Break approved scope into milestones, sprints, tasks."
-            href={`/projects/${project.id}?tab=work`}
-          />
-          <HowStep
-            n={3}
-            title="Team"
-            body="Assign developers and track who owns what."
-            href={`/projects/${project.id}?tab=team`}
-          />
-          <HowStep
-            n={4}
-            title="Approvals"
-            body="Client signs off deliverables until the project is done."
-            href={`/projects/${project.id}?tab=more&view=approvals`}
-          />
-        </ol>
-      </SectionCard>
+      {project.status === "completed" ? (
+        <SectionCard
+          title="Delivery lifecycle completed"
+          description="This project walked a full professional cycle across two client agreements. Use it as the reference for any new project."
+        >
+          <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ["Planning & Feasibility", "Goals, timeline, budget, feasibility"],
+              ["Requirements Analysis", "Functional & non-functional needs"],
+              ["Design", "Architecture, UI direction, components"],
+              ["Development", "Build against approved design"],
+              ["Testing", "Functional, responsive, regression"],
+              ["Deployment", "Staging → production release"],
+              ["Maintenance", "Support + approved scope additions"],
+            ].map(([title, body], i) => (
+              <li
+                key={title}
+                className="rounded-md border border-emerald-500/20 bg-emerald-500/5 px-3 py-2.5"
+              >
+                <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                  Phase {i + 1} · DONE
+                </p>
+                <p className="mt-1 text-sm font-medium">{title}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{body}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Open <span className="text-foreground">Work → Full story</span> for
+            scopes, sprints, developers, and client sign-offs. Open{" "}
+            <span className="text-foreground">Client agreement</span> for v1 + v2
+            packages.
+          </p>
+        </SectionCard>
+      ) : (
+        <SectionCard
+          title="How delivery cycles work"
+          description="Each client agreement runs this loop. New pages / new file = new agreement + new milestones."
+        >
+          <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <HowStep
+              n={1}
+              title="Client agrees"
+              body="Proposal approved."
+              href={`/projects/${project.id}?tab=agreement`}
+            />
+            <HowStep
+              n={2}
+              title="Work"
+              body="Milestones → sprints → tasks."
+              href={`/projects/${project.id}?tab=work`}
+            />
+            <HowStep
+              n={3}
+              title="Client accepts"
+              body="Deliverable approved."
+              href={`/projects/${project.id}?tab=more&view=approvals`}
+            />
+            <HowStep
+              n={4}
+              title="Payment"
+              body="Milestone shows Paid / DONE."
+              href={`/projects/${project.id}?tab=money`}
+            />
+            <HowStep
+              n={5}
+              title="Next or complete"
+              body="New scope → new milestones. All done → Project completed."
+              href={`/projects/${project.id}?tab=agreement`}
+            />
+          </ol>
+        </SectionCard>
+      )}
 
       <SectionCard
-        title="Milestones at a glance"
-        description="What the team is delivering"
+        title="Milestones"
+        description="DONE = work delivered + payment cleared. Completed ones stay visible when a new scope starts."
         bodyClassName="p-0"
         action={
           <Button
@@ -196,23 +267,38 @@ export function ProjectHomeTab({
         }
       >
         <ul className="divide-y divide-border">
-          {milestones.slice(0, 5).map((m) => (
-            <li
-              key={m.id}
-              className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{m.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  Due {formatShortDate(m.dueDate)} · {m.progress}%
-                </p>
-              </div>
-              <div className="flex w-full items-center gap-3 sm:w-auto">
-                <Progress value={m.progress} className="h-1.5 flex-1 sm:w-28" />
-                <MilestoneStatusBadge status={m.status} />
-              </div>
-            </li>
-          ))}
+          {milestones.slice(0, 8).map((m) => {
+            const life = getMilestoneLifecycle(m);
+            return (
+              <li
+                key={m.id}
+                className={
+                  life.done
+                    ? "flex flex-col gap-2 bg-emerald-500/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    : "flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                }
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{m.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Due {formatShortDate(m.dueDate)} · {m.progress}%
+                    {m.clientPrice != null
+                      ? ` · ${formatCurrency(m.clientPrice, m.currency || project.currency)}`
+                      : ""}
+                  </p>
+                </div>
+                <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:justify-end">
+                  {!life.done ? (
+                    <Progress
+                      value={m.progress}
+                      className="h-1.5 flex-1 sm:w-28"
+                    />
+                  ) : null}
+                  <MilestoneLifecycleBadges milestone={m} />
+                </div>
+              </li>
+            );
+          })}
           {milestones.length === 0 ? (
             <li className="flex items-center gap-2 px-4 py-8 text-sm text-muted-foreground">
               <CircleDashed className="size-4" />

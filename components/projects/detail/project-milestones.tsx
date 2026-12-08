@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/dialog";
 import { SectionCard } from "@/components/shared/section-card";
 import {
+  MilestoneLifecycleBadges,
   MilestoneStatusBadge,
   milestoneLabels,
 } from "@/components/shared/milestone-badge";
@@ -426,15 +427,10 @@ export function ProjectMilestones({
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-1">
+                        <MilestoneLifecycleBadges milestone={m} />
                         <MilestoneStatusBadge status={m.status} />
                         <Badge variant="secondary">
                           {(m.planStatus ?? "approved").replace(/_/g, " ")}
-                        </Badge>
-                        <Badge variant="outline">
-                          {(m.marketplaceStatus ?? "not_published").replace(
-                            /_/g,
-                            " "
-                          )}
                         </Badge>
                       </div>
                     </div>
