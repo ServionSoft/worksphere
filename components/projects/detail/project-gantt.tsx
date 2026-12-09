@@ -14,6 +14,7 @@ import {
   generateApiAllProjectTasks,
   generateApiMilestones,
   generateApiSprints,
+  getApiResourceBoard,
   listApiProjectSprints,
   unassignApiTask,
   type Sprint,
@@ -21,6 +22,7 @@ import {
 import { isApiDataSource } from "@/lib/data-source";
 import type { Project, Task } from "@/lib/types";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+import type { GanttAssignee } from "@/components/gantt/workspace-gantt";
 
 interface ProjectGanttProps {
   project: Project;
@@ -55,6 +57,7 @@ export function ProjectGantt({
     updateTask,
   } = useWorkspaceStore();
   const [sprints, setSprints] = useState<Sprint[]>([]);
+  const [boardAssignees, setBoardAssignees] = useState<GanttAssignee[]>([]);
   const [busy, setBusy] = useState<BusyKey>(null);
   const [assignBusyId, setAssignBusyId] = useState<string | null>(null);
   const [suggestBusyMilestoneId, setSuggestBusyMilestoneId] = useState<
@@ -66,14 +69,46 @@ export function ProjectGantt({
     [milestones, project.id]
   );
 
-  const assignees = useMemo(
+  /** Fallback only — assign API expects profile_id (DeveloperProfile.userId), not developer_profiles.id. */
+  const storeAssignees = useMemo(
     () =>
       developers
-        .filter((d) => d.status === "verified" || d.status === "pending_verification")
-        .map((d) => ({ id: d.id, name: d.name }))
+        .filter(
+          (d) =>
+            d.status === "verified" &&
+            Boolean(d.userId) &&
+            (!d.workspaceId || !workspaceId || d.workspaceId === workspaceId)
+        )
+        .map((d) => ({ id: d.userId, name: d.name }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [developers]
+    [developers, workspaceId]
   );
+
+  const assignees =
+    boardAssignees.length > 0 ? boardAssignees : storeAssignees;
+
+  useEffect(() => {
+    if (!isApiDataSource() || !workspaceId || !interactive) {
+      setBoardAssignees([]);
+      return;
+    }
+    let cancelled = false;
+    void getApiResourceBoard(workspaceId, { projectId: project.id })
+      .then((board) => {
+        if (cancelled) return;
+        setBoardAssignees(
+          board.developers
+            .map((d) => ({ id: d.profileId, name: d.name }))
+            .sort((a, b) => a.name.localeCompare(b.name))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setBoardAssignees([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, project.id, interactive]);
 
   const reloadSprints = useCallback(async () => {
     if (!isApiDataSource() || !workspace?.id) {
