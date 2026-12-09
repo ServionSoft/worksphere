@@ -234,9 +234,23 @@ export function ProjectGantt({
       });
       refreshWorkspace();
       await reloadSprints();
-      toast.success(
-        `Suggested ${result.sprints.length} sprint(s) — approve drafts to activate`
-      );
+      const created = result.createdCount ?? result.sprints.length;
+      const linked = result.linkedExisting ?? 0;
+      if (created > 0) {
+        toast.success(
+          `Suggested ${created} sprint(s) — approve drafts to activate`
+        );
+      } else if (linked > 0) {
+        toast.message("Sprints already exist", {
+          description:
+            result.message ||
+            `Reused ${linked} sprint(s) and linked unassigned tasks.`,
+        });
+      } else {
+        toast.message(
+          result.message || "No new sprints to suggest for these milestones"
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Suggest sprints failed");
     } finally {

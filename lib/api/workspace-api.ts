@@ -646,18 +646,20 @@ export function generateApiSprints(
   projectId: string,
   opts?: { mode?: "append" | "replace_suggested"; persist?: boolean }
 ) {
-  return apiFetch<{ sprints: Sprint[]; message: string }>(
-    `/api/workspaces/${workspaceId}/production-plan/generate-sprints`,
-    {
-      method: "POST",
-      workspaceId,
-      body: JSON.stringify({
-        projectId,
-        mode: opts?.mode ?? "append",
-        persist: opts?.persist ?? true,
-      }),
-    }
-  );
+  return apiFetch<{
+    sprints: Sprint[];
+    message: string;
+    createdCount?: number;
+    linkedExisting?: number;
+  }>(`/api/workspaces/${workspaceId}/production-plan/generate-sprints`, {
+    method: "POST",
+    workspaceId,
+    body: JSON.stringify({
+      projectId,
+      mode: opts?.mode ?? "append",
+      persist: opts?.persist ?? true,
+    }),
+  });
 }
 
 export function approveApiSprints(
