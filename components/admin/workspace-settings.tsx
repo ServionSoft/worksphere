@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductionTemplatesPanel } from "@/components/admin/production-templates-panel";
+import { DocumentTemplatesPanel } from "@/components/admin/document-templates-panel";
 import { NotificationPreferencesPanel } from "@/components/notifications/notification-preferences-panel";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
@@ -165,7 +166,10 @@ export function WorkspaceSettings() {
         </TabsContent>
 
         <TabsContent value="templates" className="mt-4">
-          <ProductionTemplatesPanel />
+          <div className="space-y-4">
+            <DocumentTemplatesPanel />
+            <ProductionTemplatesPanel />
+          </div>
         </TabsContent>
 
         <TabsContent value="workspace" className="mt-4">

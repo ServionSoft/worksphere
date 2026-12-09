@@ -2122,6 +2122,337 @@ export function createApiProductionTemplate(
   );
 }
 
+export type DocumentTemplateRow = {
+  id: string;
+  workspaceId: string | null;
+  typeCode: string;
+  category: string;
+  name: string;
+  description: string;
+  status: string;
+  isSystem: boolean;
+  isDefault: boolean;
+  currentVersionId: string | null;
+  ownershipMode: string;
+  linkedSourceKind: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DocumentWorkspaceItem = {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  lifecycleStage: string;
+  typeCode: string;
+  title: string;
+  status: string;
+  versionLabel: string;
+  sourceKind: string;
+  sourceId: string;
+  managedDocumentId: string | null;
+  visibility: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  href: string;
+};
+
+export type DocumentWorkspaceResponse = {
+  projectId: string;
+  role: string | null | undefined;
+  grouped: Array<{
+    stage: string;
+    label: string;
+    items: DocumentWorkspaceItem[];
+  }>;
+  items: DocumentWorkspaceItem[];
+  recommendations: Array<{
+    typeCode: string;
+    level: string;
+    name: string;
+    ownershipMode: string;
+    present: boolean;
+  }>;
+};
+
+export type ManagedDocumentRow = {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  clientId: string;
+  typeCode: string;
+  title: string;
+  referenceCode: string;
+  status: string;
+  lifecycleStage: string;
+  templateId: string | null;
+  templateVersionId: string;
+  currentVersionId: string | null;
+  requiresClientReview: boolean;
+  requiresSignature: boolean;
+  visibility: string;
+  createdByProfileId: string;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion?: {
+    id: string;
+    versionNumber: number;
+    status: string;
+    contentJson: Record<string, unknown>;
+    source?: string;
+    aiContextSnapshot?: unknown;
+    aiAssumptions?: string[];
+    adminEditedSections?: string[];
+  };
+  versions?: Array<{
+    id: string;
+    versionNumber: number;
+    status: string;
+    createdAt: string;
+    sentAt: string | null;
+    approvedAt: string | null;
+    source: string;
+  }>;
+};
+
+export type AiDocumentContextPreview = {
+  typeCode: string;
+  documentTypeName: string;
+  template: {
+    templateId: string | null;
+    templateVersionId: string | null;
+    versionNumber: number | null;
+    name: string | null;
+  };
+  usedContextKeys: string[];
+  summary: {
+    projectName: string;
+    clientName: string | null;
+    industry: string | null;
+    hasApprovedScope: boolean;
+    hasApprovedBaseline: boolean;
+    approvedMilestoneCount: number;
+    relatedManagedDocCount: number;
+    changeOrderCount: number;
+    hasTechnologyInfo: boolean;
+  };
+  missingInformation: string[];
+  notes: string[];
+};
+
+export type AiDocumentGenerationMeta = {
+  usedContext: string[];
+  missingInformation: string[];
+  assumptions: string[];
+  contradictions: string[];
+  warnings: string[];
+  preservedAdminSections?: string[];
+  regeneratedSections?: string[];
+  skippedAdminSections?: string[];
+  model?: string;
+  generatedAt?: string;
+};
+
+export type AiDocumentGenerateResult = {
+  provider: string;
+  preview: AiDocumentContextPreview;
+  generationMeta: AiDocumentGenerationMeta;
+  content: Record<
+    string,
+    {
+      body: string;
+      tables?: unknown[];
+      source?: string;
+      adminEdited?: boolean;
+      lastGeneratedAt?: string | null;
+    }
+  >;
+  document: ManagedDocumentRow | null;
+};
+
+export function listApiDocumentTemplates(
+  workspaceId: string,
+  opts?: { category?: string; status?: string; typeCode?: string }
+) {
+  const q = new URLSearchParams();
+  if (opts?.category) q.set("category", opts.category);
+  if (opts?.status) q.set("status", opts.status);
+  if (opts?.typeCode) q.set("typeCode", opts.typeCode);
+  const qs = q.toString();
+  return apiFetch<DocumentTemplateRow[]>(
+    `/api/workspaces/${workspaceId}/document-templates${qs ? `?${qs}` : ""}`,
+    { workspaceId }
+  );
+}
+
+export function seedApiSystemDocumentTemplates(workspaceId: string) {
+  return apiFetch<{ seededCount: number }>(
+    `/api/workspaces/${workspaceId}/document-templates/seed-system`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function duplicateApiDocumentTemplate(
+  workspaceId: string,
+  templateId: string
+) {
+  return apiFetch<DocumentTemplateRow>(
+    `/api/workspaces/${workspaceId}/document-templates/${templateId}/duplicate`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function patchApiDocumentTemplate(
+  workspaceId: string,
+  templateId: string,
+  body: { name?: string; description?: string; status?: string; isDefault?: boolean }
+) {
+  return apiFetch<DocumentTemplateRow>(
+    `/api/workspaces/${workspaceId}/document-templates/${templateId}`,
+    {
+      method: "PATCH",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function getApiProjectDocumentWorkspace(
+  workspaceId: string,
+  projectId: string
+) {
+  return apiFetch<DocumentWorkspaceResponse>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/document-workspace`,
+    { workspaceId }
+  );
+}
+
+export function rebuildApiProjectDocumentRegistry(
+  workspaceId: string,
+  projectId: string
+) {
+  return apiFetch<DocumentWorkspaceResponse>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/document-workspace/rebuild`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
+export function createApiManagedDocument(
+  workspaceId: string,
+  projectId: string,
+  body: {
+    typeCode: string;
+    title: string;
+    templateId?: string;
+    visibility?: "internal" | "client" | "developer";
+  }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/managed-documents`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function getApiManagedDocument(workspaceId: string, documentId: string) {
+  return apiFetch<ManagedDocumentRow & { currentVersion?: ManagedDocumentRow["currentVersion"]; versions?: unknown[] }>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}`,
+    { workspaceId }
+  );
+}
+
+export function saveApiManagedDocumentVersion(
+  workspaceId: string,
+  documentId: string,
+  body: {
+    contentJson: Record<string, unknown>;
+    createNewVersion?: boolean;
+    adminEditedSections?: string[];
+  }
+) {
+  return apiFetch<{ id: string; versionNumber: number; status: string }>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function getApiAiDocumentTypes(workspaceId: string) {
+  return apiFetch<{
+    generatable: string[];
+    linkedRedirects: Array<{
+      typeCode: string;
+      hrefHint: string | null;
+      message: string;
+    }>;
+    openai: "available" | "unavailable";
+  }>(`/api/workspaces/${workspaceId}/ai-document-types`, { workspaceId });
+}
+
+export function getApiManagedDocumentAiContext(
+  workspaceId: string,
+  projectId: string,
+  typeCode: string,
+  templateVersionId?: string
+) {
+  const q = new URLSearchParams({ typeCode });
+  if (templateVersionId) q.set("templateVersionId", templateVersionId);
+  return apiFetch<AiDocumentContextPreview>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/managed-documents/ai-context?${q}`,
+    { workspaceId }
+  );
+}
+
+export function generateApiManagedDocumentAi(
+  workspaceId: string,
+  projectId: string,
+  body: {
+    typeCode: string;
+    title?: string;
+    templateVersionId?: string;
+    additionalInstructions?: string;
+    sectionKeys?: string[];
+    documentId?: string;
+    replaceAdminEdited?: boolean;
+  }
+) {
+  return apiFetch<AiDocumentGenerateResult>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/managed-documents/ai-generate`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function regenerateApiManagedDocumentSections(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body: {
+    sectionKeys: string[];
+    additionalInstructions?: string;
+    replaceAdminEdited?: boolean;
+  }
+) {
+  return apiFetch<AiDocumentGenerateResult>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/ai-regenerate-sections`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
 export function createApiComment(
   workspaceId: string,
   comment: Omit<ProjectComment, "id" | "createdAt">

@@ -42,14 +42,20 @@ export function ProductionTemplatesPanel() {
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const workspaceId = workspace?.id?.trim() ?? "";
+
   const reload = useCallback(async () => {
     if (!isApiDataSource()) {
       setTemplates([]);
       return;
     }
+    if (!workspaceId) {
+      setTemplates([]);
+      return;
+    }
     setLoading(true);
     try {
-      const rows = await listApiProductionTemplates(workspace.id);
+      const rows = await listApiProductionTemplates(workspaceId);
       setTemplates(rows);
     } catch (err) {
       toast.error(
@@ -58,7 +64,7 @@ export function ProductionTemplatesPanel() {
     } finally {
       setLoading(false);
     }
-  }, [workspace.id]);
+  }, [workspaceId]);
 
   useEffect(() => {
     void reload();
@@ -73,9 +79,13 @@ export function ProductionTemplatesPanel() {
       toast.error("Production templates require API mode");
       return;
     }
+    if (!workspaceId) {
+      toast.error("Workspace is still loading");
+      return;
+    }
     setSubmitting(true);
     try {
-      await createApiProductionTemplate(workspace.id, {
+      await createApiProductionTemplate(workspaceId, {
         code: code.trim().toLowerCase().replace(/\s+/g, "_"),
         name: name.trim(),
         description: description.trim() || undefined,

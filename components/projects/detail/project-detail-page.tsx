@@ -29,7 +29,7 @@ import { ProjectProposalStudio } from "@/components/projects/detail/project-prop
 import { ProjectNdaPanel } from "@/components/projects/detail/project-nda-panel";
 import { ProjectOnboardingPanel } from "@/components/projects/detail/project-onboarding-panel";
 import { ProjectResourceBoard } from "@/components/projects/detail/project-resource-board";
-import { ProjectDocuments } from "@/components/projects/detail/project-documents";
+import { ProjectDocumentWorkspace } from "@/components/projects/detail/project-document-workspace";
 import { ProjectApprovals } from "@/components/projects/detail/project-approvals";
 import { ProjectActivity } from "@/components/projects/detail/project-activity";
 import { MilestoneFinancePanel } from "@/components/projects/detail/milestone-finance-panel";
@@ -432,7 +432,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
             <ProjectApprovals projectId={project.id} />
           ) : null}
           {activeMoreView === "documents" ? (
-            <ProjectDocuments projectId={project.id} />
+            <ProjectDocumentWorkspace projectId={project.id} />
           ) : null}
           {activeMoreView === "onboarding" ? (
             <ProjectOnboardingPanel project={project} />
