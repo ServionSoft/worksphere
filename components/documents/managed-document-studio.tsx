@@ -4,16 +4,33 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { TipTapSectionEditor } from "@/components/documents/tiptap-section-editor";
 import { ApiError } from "@/lib/api/client";
 import {
   downloadApiManagedDocumentVersionPdf,
   exportApiManagedDocumentPdf,
   getApiManagedDocument,
+  listApiManagedDocumentReviewEvents,
+  markApiManagedDocumentReadyToSend,
   regenerateApiManagedDocumentSections,
+  requestApiManagedDocumentInternalChanges,
   saveApiManagedDocumentVersion,
+  sendApiManagedDocumentClient,
+  sendApiManagedDocumentInternal,
   type AiDocumentGenerationMeta,
+  type ManagedDocumentReviewEvent,
   type ManagedDocumentRow,
+  type ManagedDocumentVersionSummary,
 } from "@/lib/api/workspace-api";
 import {
   collectAdminEditedKeys,
@@ -24,9 +41,12 @@ import {
   type ManagedSectionContent,
 } from "@/lib/managed-document-content";
 import { sectionTitle } from "@/lib/document-section-titles";
+import { formatShortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useWorkspaceStore } from "@/lib/workspace-store";
 
 type Mode = "edit" | "preview";
+type NotesDialogKind = "internal-submit" | "internal-changes" | "ready-to-send" | null;
 
 type ManagedDocumentStudioProps = {
   workspaceId: string;
@@ -41,6 +61,7 @@ export function ManagedDocumentStudio({
   onClose,
   generationMeta = null,
 }: ManagedDocumentStudioProps) {
+  const { projects } = useWorkspaceStore();
   const [doc, setDoc] = useState<ManagedDocumentRow | null>(null);
   const [sections, setSections] = useState<Record<string, ManagedSectionContent>>(
     {}
@@ -56,6 +77,18 @@ export function ManagedDocumentStudio({
     generationMeta
   );
   const [regenBusy, setRegenBusy] = useState(false);
+  const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [reviewEvents, setReviewEvents] = useState<ManagedDocumentReviewEvent[]>(
+    []
+  );
+  const [viewingVersionId, setViewingVersionId] = useState<string | null>(null);
+  const [notesDialog, setNotesDialog] = useState<NotesDialogKind>(null);
+  const [notesText, setNotesText] = useState("");
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendMessage, setSendMessage] = useState("");
+  const [sendInstructions, setSendInstructions] = useState("");
+  const [requiresApproval, setRequiresApproval] = useState(true);
+  const [pdfReviewed, setPdfReviewed] = useState(false);
 
   const dirty = useMemo(() => {
     return JSON.stringify(sections) !== baseline;
@@ -63,15 +96,21 @@ export function ManagedDocumentStudio({
 
   const sectionKeys = useMemo(() => Object.keys(sections), [sections]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const next = await getApiManagedDocument(workspaceId, documentId);
-      setDoc(next);
-      const parsed = parseManagedSections(
-        (next.currentVersion?.contentJson ?? {}) as Record<string, unknown>
-      );
-      // Ensure TipTap gets HTML for every section
+  const project = useMemo(
+    () => projects.find((p) => p.id === doc?.projectId) ?? null,
+    [projects, doc?.projectId]
+  );
+
+  const viewingOlder =
+    Boolean(viewingVersionId) &&
+    viewingVersionId !== doc?.currentVersion?.id;
+
+  const canEdit =
+    !viewingOlder && doc?.currentVersion?.status === "draft";
+
+  const applyContent = useCallback(
+    (contentJson: Record<string, unknown>, preferKey?: string | null) => {
+      const parsed = parseManagedSections(contentJson);
       const withHtml: Record<string, ManagedSectionContent> = {};
       for (const [key, section] of Object.entries(parsed)) {
         withHtml[key] = {
@@ -81,7 +120,36 @@ export function ManagedDocumentStudio({
       }
       setSections(withHtml);
       setBaseline(JSON.stringify(withHtml));
-      setActiveKey((prev) => prev && withHtml[prev] ? prev : Object.keys(withHtml)[0] ?? null);
+      setActiveKey((prev) => {
+        if (preferKey && withHtml[preferKey]) return preferKey;
+        if (prev && withHtml[prev]) return prev;
+        return Object.keys(withHtml)[0] ?? null;
+      });
+    },
+    []
+  );
+
+  const loadReviewEvents = useCallback(async () => {
+    try {
+      const events = await listApiManagedDocumentReviewEvents(
+        workspaceId,
+        documentId
+      );
+      setReviewEvents(events);
+    } catch {
+      setReviewEvents([]);
+    }
+  }, [workspaceId, documentId]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const next = await getApiManagedDocument(workspaceId, documentId);
+      setDoc(next);
+      setViewingVersionId(next.currentVersion?.id ?? null);
+      applyContent(
+        (next.currentVersion?.contentJson ?? {}) as Record<string, unknown>
+      );
       if (next.currentVersion?.aiAssumptions?.length) {
         setMeta((prev) =>
           prev ?? {
@@ -93,12 +161,13 @@ export function ManagedDocumentStudio({
           }
         );
       }
+      void loadReviewEvents();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to load document");
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, documentId]);
+  }, [workspaceId, documentId, applyContent, loadReviewEvents]);
 
   useEffect(() => {
     void load();
@@ -185,7 +254,6 @@ export function ManagedDocumentStudio({
       toast.success("PDF exported and stored");
       await load();
       if (result.documentId) {
-        // Offer immediate download via version endpoint after persist
         try {
           const dl = await downloadApiManagedDocumentVersionPdf(
             workspaceId,
@@ -205,25 +273,27 @@ export function ManagedDocumentStudio({
     }
   }
 
-  async function downloadExistingPdf() {
-    if (!doc?.currentVersion?.id) return;
+  async function downloadVersionPdf(versionId: string) {
+    if (!doc) return;
     try {
       const dl = await downloadApiManagedDocumentVersionPdf(
         workspaceId,
         doc.id,
-        doc.currentVersion.id
+        versionId
       );
       if (dl.url) window.open(dl.url, "_blank", "noopener,noreferrer");
       else toast.error("No download URL returned");
+      return true;
     } catch (err) {
       toast.error(
         err instanceof ApiError ? err.message : "PDF download unavailable"
       );
+      return false;
     }
   }
 
   async function regenerateActiveSection() {
-    if (!doc?.currentVersion?.id || !activeKey) return;
+    if (!doc?.currentVersion?.id || !activeKey || viewingOlder) return;
     const isAdmin = sections[activeKey]?.adminEdited;
     let replaceAdminEdited = false;
     if (isAdmin) {
@@ -253,18 +323,6 @@ export function ManagedDocumentStudio({
     }
   }
 
-  if (loading && !doc) {
-    return (
-      <div className="rounded-lg border border-border px-4 py-8 text-sm text-muted-foreground">
-        Loading document editor…
-      </div>
-    );
-  }
-
-  if (!doc) return null;
-
-  const canEdit = doc.currentVersion?.status === "draft";
-
   async function createRevisionDraft() {
     if (!doc?.currentVersion) return;
     setSaving(true);
@@ -286,6 +344,164 @@ export function ManagedDocumentStudio({
     }
   }
 
+  function openVersion(version: ManagedDocumentVersionSummary) {
+    if (!doc) return;
+    if (dirty && version.id !== viewingVersionId) {
+      const ok = window.confirm(
+        "You have unsaved changes. Discard them and open this version?"
+      );
+      if (!ok) return;
+    }
+    setViewingVersionId(version.id);
+    if (version.id === doc.currentVersion?.id) {
+      applyContent(
+        (doc.currentVersion.contentJson ?? {}) as Record<string, unknown>,
+        activeKey
+      );
+      setMode("edit");
+      return;
+    }
+    if (version.contentJson) {
+      applyContent(version.contentJson as Record<string, unknown>);
+      setMode("preview");
+      toast.message(`Viewing v${version.versionNumber} (read-only)`);
+      return;
+    }
+    // History list usually has no content payload.
+    setSections({});
+    setBaseline(JSON.stringify({}));
+    setActiveKey(null);
+    setMode("preview");
+    toast.message(
+      `v${version.versionNumber} metadata only. Download the PDF if exported, or select the current version to edit.`
+    );
+  }
+
+  function openNotesDialog(kind: Exclude<NotesDialogKind, null>) {
+    if (dirty) {
+      toast.error("Save or discard unsaved changes before continuing");
+      return;
+    }
+    setNotesText("");
+    setNotesDialog(kind);
+  }
+
+  function openSendDialog() {
+    if (!doc?.currentVersion) return;
+    if (dirty) {
+      toast.error("Save or discard unsaved changes before sending");
+      return;
+    }
+    if (!doc.currentVersion.pdfDocumentId) {
+      toast.error("Export a PDF for this version before sending to the client");
+      return;
+    }
+    setSendMessage(doc.currentVersion.clientMessage ?? "");
+    setSendInstructions(doc.currentVersion.reviewInstructions ?? "");
+    setRequiresApproval(
+      doc.currentVersion.requiresClientApproval ??
+        doc.requiresClientReview ??
+        true
+    );
+    setPdfReviewed(false);
+    setSendOpen(true);
+  }
+
+  async function runNotesAction() {
+    if (!doc?.currentVersion?.id || !notesDialog) return;
+    if (notesDialog === "internal-changes" && !notesText.trim()) {
+      toast.error("Notes are required");
+      return;
+    }
+    setWorkflowBusy(true);
+    try {
+      if (notesDialog === "internal-submit") {
+        await sendApiManagedDocumentInternal(
+          workspaceId,
+          doc.id,
+          doc.currentVersion.id,
+          { notes: notesText.trim() || undefined }
+        );
+        toast.success("Submitted for internal review");
+      } else if (notesDialog === "internal-changes") {
+        await requestApiManagedDocumentInternalChanges(
+          workspaceId,
+          doc.id,
+          doc.currentVersion.id,
+          { notes: notesText.trim() }
+        );
+        toast.success("Returned to draft for internal changes");
+      } else if (notesDialog === "ready-to-send") {
+        await markApiManagedDocumentReadyToSend(
+          workspaceId,
+          doc.id,
+          doc.currentVersion.id,
+          { notes: notesText.trim() || undefined }
+        );
+        toast.success("Marked ready to send");
+      }
+      setNotesDialog(null);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Action failed");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  async function confirmSendClient() {
+    if (!doc?.currentVersion?.id) return;
+    if (!pdfReviewed) {
+      toast.error("Preview or download the PDF before sending");
+      return;
+    }
+    setWorkflowBusy(true);
+    try {
+      await sendApiManagedDocumentClient(
+        workspaceId,
+        doc.id,
+        doc.currentVersion.id,
+        {
+          message: sendMessage.trim() || undefined,
+          reviewInstructions: sendInstructions.trim() || undefined,
+          requiresClientApproval: requiresApproval,
+        }
+      );
+      toast.success("Document sent to client");
+      setSendOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Send failed");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  if (loading && !doc) {
+    return (
+      <div className="rounded-lg border border-border px-4 py-8 text-sm text-muted-foreground">
+        Loading document editor…
+      </div>
+    );
+  }
+
+  if (!doc) return null;
+
+  const status = doc.status;
+  const showSubmitInternal =
+    status === "draft" ||
+    status === "revised" ||
+    status === "changes_requested";
+  const showInternalReviewActions = status === "internal_review";
+  const showMarkReady =
+    status === "internal_review" ||
+    status === "draft" ||
+    status === "revised";
+  const showSendClient =
+    status === "ready_to_send" ||
+    status === "revised" ||
+    status === "pending_client_review";
+
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -295,6 +511,7 @@ export function ManagedDocumentStudio({
               {doc.title}
             </h2>
             {dirty ? <Badge variant="secondary">Unsaved</Badge> : null}
+            {viewingOlder ? <Badge variant="secondary">Read-only version</Badge> : null}
             <Badge variant="outline">{doc.status}</Badge>
             <Badge variant="outline">
               v{doc.currentVersion?.versionNumber ?? "—"}
@@ -323,7 +540,7 @@ export function ManagedDocumentStudio({
           >
             Preview
           </Button>
-          {!canEdit ? (
+          {!canEdit && !viewingOlder ? (
             <Button
               size="sm"
               variant="secondary"
@@ -332,7 +549,7 @@ export function ManagedDocumentStudio({
             >
               {saving ? "Creating…" : "Revise (new draft)"}
             </Button>
-          ) : (
+          ) : canEdit ? (
             <Button
               size="sm"
               disabled={saving || !dirty}
@@ -340,11 +557,11 @@ export function ManagedDocumentStudio({
             >
               {saving ? "Saving…" : "Save draft"}
             </Button>
-          )}
+          ) : null}
           <Button
             size="sm"
             variant="outline"
-            disabled={previewingPdf || dirty}
+            disabled={previewingPdf || dirty || viewingOlder}
             onClick={() => void exportPdf(false)}
           >
             {previewingPdf ? "Preparing…" : "Preview PDF"}
@@ -352,7 +569,7 @@ export function ManagedDocumentStudio({
           <Button
             size="sm"
             variant="outline"
-            disabled={exporting || dirty}
+            disabled={exporting || dirty || viewingOlder}
             onClick={() => void exportPdf(true)}
           >
             {exporting ? "Exporting…" : "Export PDF"}
@@ -360,7 +577,12 @@ export function ManagedDocumentStudio({
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => void downloadExistingPdf()}
+            disabled={!doc.currentVersion?.id}
+            onClick={() =>
+              void downloadVersionPdf(
+                viewingVersionId || doc.currentVersion!.id
+              )
+            }
           >
             Download PDF
           </Button>
@@ -370,7 +592,61 @@ export function ManagedDocumentStudio({
         </div>
       </div>
 
-      <div className="grid gap-0 lg:grid-cols-[220px_minmax(0,1fr)_260px]">
+      {/* Workflow action bar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-4 py-2">
+        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Review workflow
+        </span>
+        {showSubmitInternal ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={workflowBusy || dirty || viewingOlder}
+            onClick={() => openNotesDialog("internal-submit")}
+          >
+            Submit for internal review
+          </Button>
+        ) : null}
+        {showInternalReviewActions ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={workflowBusy || dirty || viewingOlder}
+            onClick={() => openNotesDialog("internal-changes")}
+          >
+            Request internal changes
+          </Button>
+        ) : null}
+        {showMarkReady ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={workflowBusy || dirty || viewingOlder}
+            onClick={() => openNotesDialog("ready-to-send")}
+          >
+            Mark ready to send
+          </Button>
+        ) : null}
+        {showSendClient ? (
+          <Button
+            size="sm"
+            disabled={workflowBusy || dirty || viewingOlder}
+            onClick={openSendDialog}
+          >
+            Send to Client
+          </Button>
+        ) : null}
+        {!showSubmitInternal &&
+        !showInternalReviewActions &&
+        !showMarkReady &&
+        !showSendClient ? (
+          <span className="text-xs text-muted-foreground">
+            No workflow actions for status “{status}”.
+          </span>
+        ) : null}
+      </div>
+
+      <div className="grid gap-0 lg:grid-cols-[220px_minmax(0,1fr)_280px]">
         {/* Left nav */}
         <aside className="border-b border-border lg:border-b-0 lg:border-r">
           <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -492,7 +768,11 @@ export function ManagedDocumentStudio({
               />
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No sections available.</p>
+            <p className="text-sm text-muted-foreground">
+              {viewingOlder
+                ? "Section content is not loaded for this historical version. Use PDF download or select the current version."
+                : "No sections available."}
+            </p>
           )}
         </main>
 
@@ -507,15 +787,19 @@ export function ManagedDocumentStudio({
                 <li>Type: {doc.typeCode}</li>
                 <li>Status: {doc.status}</li>
                 <li>Visibility: {doc.visibility}</li>
-                <li>
-                  Template version:{" "}
-                  {doc.templateVersionId
-                    ? `${doc.templateVersionId.slice(0, 8)}…`
-                    : "—"}
-                </li>
+                {project ? <li>Project: {project.name}</li> : null}
+                {project?.clientName ? (
+                  <li>Client: {project.clientName}</li>
+                ) : null}
                 <li>
                   Current version: v{doc.currentVersion?.versionNumber ?? "—"} (
                   {doc.currentVersion?.status})
+                </li>
+                <li>
+                  PDF:{" "}
+                  {doc.currentVersion?.pdfDocumentId
+                    ? "Exported"
+                    : "Not exported"}
                 </li>
               </ul>
             </div>
@@ -545,20 +829,307 @@ export function ManagedDocumentStudio({
               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Version history
               </p>
-              <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto text-xs text-muted-foreground">
-                {(doc.versions ?? []).map((v) => (
-                  <li key={v.id}>
-                    v{v.versionNumber} · {v.status} · {v.source}
-                    {v.id === doc.currentVersion?.id ? " · current" : ""}
-                  </li>
-                ))}
+              <ul className="mt-1 max-h-48 space-y-1.5 overflow-y-auto text-xs">
+                {(doc.versions ?? []).length === 0 ? (
+                  <li className="text-muted-foreground">No versions yet.</li>
+                ) : (
+                  (doc.versions ?? []).map((v) => {
+                    const selected = v.id === viewingVersionId;
+                    const isCurrent = v.id === doc.currentVersion?.id;
+                    return (
+                      <li
+                        key={v.id}
+                        className={cn(
+                          "rounded-md border border-transparent px-2 py-1.5",
+                          selected && "border-border bg-background"
+                        )}
+                      >
+                        <button
+                          type="button"
+                          className="w-full text-left"
+                          onClick={() => openVersion(v)}
+                        >
+                          <span className="font-medium text-foreground">
+                            v{v.versionNumber}
+                          </span>{" "}
+                          <span className="text-muted-foreground">
+                            · {v.status}
+                            {isCurrent ? " · current" : ""}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            {formatShortDate(v.createdAt)}
+                            {v.sentAt
+                              ? ` · sent ${formatShortDate(v.sentAt)}`
+                              : ""}
+                            {v.approvedAt
+                              ? ` · approved ${formatShortDate(v.approvedAt)}`
+                              : ""}
+                          </span>
+                        </button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="mt-1 h-7 px-2 text-[11px]"
+                          onClick={() => void downloadVersionPdf(v.id)}
+                        >
+                          PDF
+                        </Button>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Review events
+              </p>
+              <ul className="mt-1 max-h-56 space-y-2 overflow-y-auto text-xs">
+                {reviewEvents.length === 0 ? (
+                  <li className="text-muted-foreground">No review activity yet.</li>
+                ) : (
+                  reviewEvents.map((ev) => (
+                    <li
+                      key={ev.id}
+                      className="rounded-md border border-border/70 bg-background/70 px-2 py-1.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-medium text-foreground">
+                          {formatEventKind(ev.eventKind)}
+                        </span>
+                        {ev.isInternal ? (
+                          <Badge variant="secondary" className="text-[10px]">
+                            Internal
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px]">
+                            Client
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {ev.actorName || "Unknown"} ·{" "}
+                        {formatShortDate(ev.createdAt)}
+                      </p>
+                      {ev.message ? (
+                        <p className="mt-1 whitespace-pre-wrap text-foreground/90">
+                          {ev.message}
+                        </p>
+                      ) : null}
+                      {ev.changeCategory ? (
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          Category: {ev.changeCategory}
+                        </p>
+                      ) : null}
+                    </li>
+                  ))
+                )}
               </ul>
             </div>
           </div>
         </aside>
       </div>
+
+      {/* Notes dialog for internal workflow */}
+      <Dialog
+        open={notesDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setNotesDialog(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>
+              {notesDialog === "internal-submit"
+                ? "Submit for internal review"
+                : notesDialog === "internal-changes"
+                  ? "Request internal changes"
+                  : "Mark ready to send"}
+            </DialogTitle>
+            <DialogDescription>
+              {notesDialog === "internal-changes"
+                ? "Describe what needs to change. The document returns to draft."
+                : "Optional notes are stored on the review timeline."}
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            rows={4}
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder={
+              notesDialog === "internal-changes"
+                ? "Required revision notes…"
+                : "Optional notes…"
+            }
+            disabled={workflowBusy}
+          />
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={workflowBusy}
+              onClick={() => setNotesDialog(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                workflowBusy ||
+                (notesDialog === "internal-changes" && !notesText.trim())
+              }
+              onClick={() => void runNotesAction()}
+            >
+              {workflowBusy ? "Working…" : "Confirm"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Send to client confirmation */}
+      <Dialog
+        open={sendOpen}
+        onOpenChange={(open) => {
+          if (!open) setSendOpen(false);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg" showCloseButton>
+          <DialogHeader>
+            <DialogTitle>Send to client</DialogTitle>
+            <DialogDescription>
+              Confirm the version and PDF before sharing. The client will be
+              notified when a primary contact exists.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <dl className="grid gap-1.5 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">Title</dt>
+                <dd className="font-medium">{doc.title}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">Type</dt>
+                <dd>{doc.typeCode}</dd>
+              </div>
+              {project ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Project</dt>
+                  <dd>{project.name}</dd>
+                </div>
+              ) : null}
+              {project?.clientName ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">Client</dt>
+                  <dd>{project.clientName}</dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">Version</dt>
+                <dd>v{doc.currentVersion?.versionNumber}</dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={previewingPdf}
+                onClick={() => {
+                  void (async () => {
+                    await exportPdf(false);
+                    setPdfReviewed(true);
+                  })();
+                }}
+              >
+                Preview PDF
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void (async () => {
+                    const ok = await downloadVersionPdf(
+                      doc.currentVersion!.id
+                    );
+                    if (ok) setPdfReviewed(true);
+                  })();
+                }}
+              >
+                Download PDF
+              </Button>
+              {pdfReviewed ? (
+                <Badge variant="secondary">PDF reviewed</Badge>
+              ) : (
+                <Badge variant="outline">Preview or download required</Badge>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium" htmlFor="send-message">
+                Message to client{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
+              </label>
+              <Textarea
+                id="send-message"
+                rows={3}
+                value={sendMessage}
+                onChange={(e) => setSendMessage(e.target.value)}
+                disabled={workflowBusy}
+                placeholder="Short note accompanying the shared document"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label
+                className="text-sm font-medium"
+                htmlFor="send-instructions"
+              >
+                Review instructions{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
+              </label>
+              <Textarea
+                id="send-instructions"
+                rows={3}
+                value={sendInstructions}
+                onChange={(e) => setSendInstructions(e.target.value)}
+                disabled={workflowBusy}
+                placeholder="What should the client focus on?"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                checked={requiresApproval}
+                onCheckedChange={(v) => setRequiresApproval(v === true)}
+                disabled={workflowBusy}
+              />
+              Requires client approval
+            </label>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={workflowBusy}
+              onClick={() => setSendOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={workflowBusy || !pdfReviewed}
+              onClick={() => void confirmSendClient()}
+            >
+              {workflowBusy ? "Sending…" : "Confirm send"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+function formatEventKind(kind: string) {
+  return kind.replace(/_/g, " ");
 }
 
 function MetaList({

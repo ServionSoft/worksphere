@@ -2205,6 +2205,41 @@ export type DocumentWorkspaceResponse = {
   }>;
 };
 
+export type ManagedDocumentVersionSummary = {
+  id: string;
+  versionNumber: number;
+  status: string;
+  createdAt: string;
+  sentAt: string | null;
+  approvedAt: string | null;
+  source: string;
+  /** Present when API includes full version payload */
+  contentJson?: Record<string, unknown>;
+  pdfDocumentId?: string | null;
+};
+
+export type ManagedDocumentCurrentVersion = {
+  id: string;
+  versionNumber: number;
+  status: string;
+  contentJson: Record<string, unknown>;
+  source?: string;
+  aiContextSnapshot?: unknown;
+  aiAssumptions?: string[];
+  adminEditedSections?: string[];
+  pdfDocumentId?: string | null;
+  docxDocumentId?: string | null;
+  clientMessage?: string | null;
+  reviewInstructions?: string | null;
+  requiresClientApproval?: boolean;
+  sentByProfileId?: string | null;
+  sentAt?: string | null;
+  approvedAt?: string | null;
+  approvedByProfileId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type ManagedDocumentRow = {
   id: string;
   workspaceId: string;
@@ -2224,27 +2259,62 @@ export type ManagedDocumentRow = {
   createdByProfileId: string;
   createdAt: string;
   updatedAt: string;
-  currentVersion?: {
+  currentVersion?: ManagedDocumentCurrentVersion;
+  versions?: ManagedDocumentVersionSummary[];
+};
+
+export type ManagedDocumentReviewEvent = {
+  id: string;
+  documentId: string;
+  versionId: string;
+  eventKind: string;
+  actorProfileId: string | null;
+  actorName: string | null;
+  actorRole: string | null;
+  message: string | null;
+  changeCategory: string | null;
+  affectedSections: string[];
+  isInternal: boolean;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type ClientManagedDocumentSummary = {
+  id: string;
+  title: string;
+  typeCode: string;
+  status: string;
+  projectId: string;
+  projectName: string;
+  visibility: string;
+  requiresClientReview: boolean;
+  versionId: string;
+  versionNumber: number;
+  versionStatus: string;
+  sentAt: string | null;
+  approvedAt: string | null;
+  pdfDocumentId: string | null;
+  clientMessage: string | null;
+  reviewInstructions: string | null;
+  requiresClientApproval: boolean;
+  reviewRequired: boolean;
+};
+
+export type ClientManagedDocumentDetail = ClientManagedDocumentSummary & {
+  contentJson: Record<string, unknown>;
+  currentVersion: {
     id: string;
     versionNumber: number;
     status: string;
     contentJson: Record<string, unknown>;
-    source?: string;
-    aiContextSnapshot?: unknown;
-    aiAssumptions?: string[];
-    adminEditedSections?: string[];
+    sentAt?: string | null;
+    approvedAt?: string | null;
     pdfDocumentId?: string | null;
-    docxDocumentId?: string | null;
-  };
-  versions?: Array<{
-    id: string;
-    versionNumber: number;
-    status: string;
-    createdAt: string;
-    sentAt: string | null;
-    approvedAt: string | null;
-    source: string;
-  }>;
+    clientMessage?: string | null;
+    reviewInstructions?: string | null;
+    requiresClientApproval?: boolean;
+  } | null;
+  events: ManagedDocumentReviewEvent[];
 };
 
 export type AiDocumentContextPreview = {
@@ -2410,7 +2480,7 @@ export function createApiManagedDocument(
 }
 
 export function getApiManagedDocument(workspaceId: string, documentId: string) {
-  return apiFetch<ManagedDocumentRow & { currentVersion?: ManagedDocumentRow["currentVersion"]; versions?: unknown[] }>(
+  return apiFetch<ManagedDocumentRow>(
     `/api/workspaces/${workspaceId}/managed-documents/${documentId}`,
     { workspaceId }
   );
@@ -2550,6 +2620,143 @@ export function downloadApiManagedDocumentVersionPdf(
     pdfDocumentId: string;
   }>(
     `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/pdf`,
+    { workspaceId }
+  );
+}
+
+export function sendApiManagedDocumentInternal(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body?: { notes?: string; reviewerProfileId?: string }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/send-internal`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body ?? {}),
+    }
+  );
+}
+
+export function requestApiManagedDocumentInternalChanges(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body: { notes: string }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/request-internal-changes`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function markApiManagedDocumentReadyToSend(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body?: { notes?: string }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/mark-ready-to-send`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body ?? {}),
+    }
+  );
+}
+
+export function sendApiManagedDocumentClient(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body?: {
+    message?: string;
+    reviewInstructions?: string;
+    requiresClientApproval?: boolean;
+  }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/send-client`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body ?? {}),
+    }
+  );
+}
+
+export function requestApiManagedDocumentChanges(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body: {
+    message: string;
+    affectedSections?: string[];
+    category?:
+      | "content"
+      | "scope"
+      | "technical"
+      | "commercial"
+      | "formatting"
+      | "other";
+  }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/request-changes`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function approveApiManagedDocumentVersion(
+  workspaceId: string,
+  documentId: string,
+  versionId: string,
+  body: { comment?: string; confirm: true }
+) {
+  return apiFetch<ManagedDocumentRow>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/approve`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export function listApiManagedDocumentReviewEvents(
+  workspaceId: string,
+  documentId: string
+) {
+  return apiFetch<ManagedDocumentReviewEvent[]>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/review-events`,
+    { workspaceId }
+  );
+}
+
+export function listApiClientManagedDocuments(workspaceId: string) {
+  return apiFetch<ClientManagedDocumentSummary[]>(
+    `/api/workspaces/${workspaceId}/client/managed-documents`,
+    { workspaceId }
+  );
+}
+
+export function getApiClientManagedDocument(
+  workspaceId: string,
+  documentId: string
+) {
+  return apiFetch<ClientManagedDocumentDetail>(
+    `/api/workspaces/${workspaceId}/client/managed-documents/${documentId}`,
     { workspaceId }
   );
 }

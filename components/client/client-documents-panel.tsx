@@ -1,11 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
 import { ApiError } from "@/lib/api/client";
+import {
+  listApiClientManagedDocuments,
+  type ClientManagedDocumentSummary,
+} from "@/lib/api/workspace-api";
 import { useRequiredAuth } from "@/lib/auth-store";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatShortDate } from "@/lib/format";
@@ -25,11 +31,42 @@ export function ClientDocumentsPanel() {
   const docs = clientDocuments(documents, ids);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
+  const [managed, setManaged] = useState<ClientManagedDocumentSummary[]>([]);
+  const [managedLoading, setManagedLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const filtered = docs.filter((d) =>
     d.name.toLowerCase().includes(query.trim().toLowerCase())
   );
+
+  useEffect(() => {
+    if (!isApiDataSource() || !workspace.id) {
+      setManaged([]);
+      return;
+    }
+    let cancelled = false;
+    setManagedLoading(true);
+    void listApiClientManagedDocuments(workspace.id)
+      .then((rows) => {
+        if (!cancelled) setManaged(rows);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setManaged([]);
+          toast.error(
+            err instanceof ApiError
+              ? err.message
+              : "Failed to load shared review documents"
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setManagedLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace.id]);
 
   async function handleUpload(files: FileList | null) {
     if (!files?.length || !ids[0]) {
@@ -100,6 +137,53 @@ export function ClientDocumentsPanel() {
         placeholder="Search documents..."
         className="max-w-sm"
       />
+
+      <SectionCard title="Shared for review" bodyClassName="p-0">
+        <ul className="divide-y divide-border">
+          {managedLoading ? (
+            <li className="px-5 py-8 text-center text-sm text-muted-foreground">
+              Loading shared documents…
+            </li>
+          ) : managed.length === 0 ? (
+            <li className="px-5 py-8 text-center text-sm text-muted-foreground">
+              No managed documents shared for review yet.
+            </li>
+          ) : (
+            managed.map((doc) => (
+              <li
+                key={doc.id}
+                className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium">{doc.title}</p>
+                    <Badge variant="outline">{doc.status}</Badge>
+                    {doc.reviewRequired ? (
+                      <Badge variant="secondary">Action needed</Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {doc.projectName} · {doc.typeCode.replace(/_/g, " ")} · v
+                    {doc.versionNumber}
+                    {doc.sentAt ? ` · sent ${formatShortDate(doc.sentAt)}` : ""}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  render={
+                    <Link href={`/client/documents/managed/${doc.id}`} />
+                  }
+                  nativeButton={false}
+                >
+                  Open
+                </Button>
+              </li>
+            ))
+          )}
+        </ul>
+      </SectionCard>
+
       <SectionCard title="Library" bodyClassName="p-0">
         <ul className="divide-y divide-border">
           {filtered.map((doc) => (
