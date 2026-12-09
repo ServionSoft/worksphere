@@ -2327,6 +2327,16 @@ export function getApiDocumentTemplate(
   );
 }
 
+export function previewApiDocumentTemplatePdf(
+  workspaceId: string,
+  templateId: string
+) {
+  return apiFetch<ManagedPdfExportResult>(
+    `/api/workspaces/${workspaceId}/document-templates/${templateId}/preview-pdf`,
+    { method: "POST", workspaceId, body: "{}" }
+  );
+}
+
 export function seedApiSystemDocumentTemplates(workspaceId: string) {
   return apiFetch<{ seededCount: number }>(
     `/api/workspaces/${workspaceId}/document-templates/seed-system`,

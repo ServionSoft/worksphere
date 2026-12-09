@@ -45,7 +45,9 @@ const AI_TYPES = [
   { value: "uat", label: "UAT Document" },
   { value: "client_acceptance", label: "Client Acceptance" },
   { value: "handover", label: "Handover Document" },
-  { value: "service_agreement", label: "Service Agreement (draft)" },
+  { value: "service_agreement", label: "Master Services Agreement (MSA)" },
+  { value: "dpa", label: "Data Processing Agreement (DPA)" },
+  { value: "sla", label: "Service Level Agreement (SLA)" },
   { value: "maintenance_agreement", label: "Maintenance Agreement" },
 ] as const;
 

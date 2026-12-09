@@ -80,6 +80,22 @@ const TITLES: Record<string, string> = {
   users: "Users and stakeholders",
   systems: "Existing systems",
   open_questions: "Open questions",
+  processing_purpose: "Purpose and nature of processing",
+  data_categories: "Categories of personal data",
+  data_subjects: "Categories of data subjects",
+  instructions: "Processor instructions",
+  subprocessors: "Subprocessors",
+  international_transfers: "International transfers",
+  breach: "Breach notification",
+  retention: "Retention and deletion",
+  audit_rights: "Audit and assistance rights",
+  availability: "Availability / uptime targets",
+  response_times: "Response times by severity",
+  resolution_times: "Resolution targets",
+  severity: "Severity definitions",
+  measurement: "Measurement and reporting",
+  credits: "Service credits / remedies",
+  review: "Review period",
 };
 
 export function sectionTitle(key: string): string {
