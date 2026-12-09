@@ -54,6 +54,7 @@ export function ProjectGantt({
     workspaceId,
     developers,
     setWorkspaceId,
+    refreshWorkspace: reloadWorkspaceData,
     updateTask,
   } = useWorkspaceStore();
   const [sprints, setSprints] = useState<Sprint[]>([]);
@@ -142,8 +143,12 @@ export function ProjectGantt({
     };
   }, [workspace?.id, project.id]);
 
-  function refreshWorkspace() {
-    if (workspaceId) setWorkspaceId(workspaceId);
+  async function refreshWorkspace() {
+    try {
+      await reloadWorkspaceData();
+    } catch {
+      if (workspaceId) setWorkspaceId(workspaceId);
+    }
   }
 
   async function onGenerateMilestones() {
@@ -163,7 +168,7 @@ export function ProjectGantt({
       const result = await generateApiMilestones(workspace.id, project.id, {
         scopeText: project.scopeText,
       });
-      refreshWorkspace();
+      await refreshWorkspace();
       await reloadSprints();
       toast.success(
         `${result.milestones?.length ?? result.suggestions.length} milestone(s) suggested`
@@ -208,7 +213,7 @@ export function ProjectGantt({
       } catch {
         /* sprints optional */
       }
-      refreshWorkspace();
+      await refreshWorkspace();
       await reloadSprints();
       toast.success("Tasks generated", {
         description: `${result.generated} generated · ${result.skipped} skipped · ${result.failed} failed`,
@@ -232,23 +237,24 @@ export function ProjectGantt({
         mode: "append",
         persist: true,
       });
-      refreshWorkspace();
+      await refreshWorkspace();
       await reloadSprints();
       const created = result.createdCount ?? result.sprints.length;
-      const linked = result.linkedExisting ?? 0;
+      const tasksLinked = result.tasksLinked ?? 0;
       if (created > 0) {
         toast.success(
-          `Suggested ${created} sprint(s) — approve drafts to activate`
+          result.message ||
+            `Suggested ${created} sprint(s) — approve drafts to activate`
         );
-      } else if (linked > 0) {
-        toast.message("Sprints already exist", {
-          description:
-            result.message ||
-            `Reused ${linked} sprint(s) and linked unassigned tasks.`,
-        });
+      } else if (tasksLinked > 0) {
+        toast.success(
+          result.message ||
+            `Linked ${tasksLinked} task(s) into existing sprints`
+        );
       } else {
         toast.message(
-          result.message || "No new sprints to suggest for these milestones"
+          result.message ||
+            "Sprints already set. Expand a sprint to see tasks, or generate tasks first."
         );
       }
     } catch (err) {
@@ -292,7 +298,7 @@ export function ProjectGantt({
       } catch {
         /* optional */
       }
-      refreshWorkspace();
+      await refreshWorkspace();
       await reloadSprints();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Approve plan failed");

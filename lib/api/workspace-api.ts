@@ -651,6 +651,7 @@ export function generateApiSprints(
     message: string;
     createdCount?: number;
     linkedExisting?: number;
+    tasksLinked?: number;
   }>(`/api/workspaces/${workspaceId}/production-plan/generate-sprints`, {
     method: "POST",
     workspaceId,

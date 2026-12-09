@@ -108,6 +108,12 @@ type Row =
       depth: number;
       hasChildren: boolean;
       sprintId: string | null;
+    }
+  | {
+      kind: "hint";
+      key: string;
+      depth: number;
+      text: string;
     };
 
 export interface WorkspaceGanttProps {
@@ -347,6 +353,17 @@ export function WorkspaceGantt({
         });
 
         if (collapsedSprintGroups.has(group.collapseKey)) continue;
+        if (group.tasks.length === 0) {
+          out.push({
+            kind: "hint",
+            key: `hint-${group.collapseKey}`,
+            depth: depth + 1,
+            text: sp
+              ? "No tasks in this sprint — generate tasks or assign from another sprint"
+              : "No unassigned tasks",
+          });
+          continue;
+        }
         for (const parent of group.tasks) {
           pushTaskTree(projectId, parent, depth + 1, sp?.id ?? null);
         }
@@ -1066,6 +1083,9 @@ export function WorkspaceGantt({
                           }}
                         >
                           {row.title}
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            · {row.taskCount}
+                          </span>
                         </button>
                       </div>
                       <div className="flex items-center border-r border-border/60 px-1">
@@ -1171,6 +1191,20 @@ export function WorkspaceGantt({
                           : ""}
                       </p>
                     </button>
+                  </div>
+                );
+              }
+              if (row.kind === "hint") {
+                return (
+                  <div
+                    key={row.key}
+                    className="flex items-center border-b border-border px-2 text-[11px] italic text-muted-foreground"
+                    style={{
+                      height: ROW_H,
+                      paddingLeft: 8 + row.depth * 12,
+                    }}
+                  >
+                    {row.text}
                   </div>
                 );
               }
@@ -1444,6 +1478,16 @@ export function WorkspaceGantt({
                   <div
                     key={row.key}
                     className="absolute inset-x-0 border-b border-border bg-muted/15"
+                    style={{ top, height }}
+                  />
+                );
+              }
+
+              if (row.kind === "hint") {
+                return (
+                  <div
+                    key={row.key}
+                    className="absolute inset-x-0 border-b border-border"
                     style={{ top, height }}
                   />
                 );

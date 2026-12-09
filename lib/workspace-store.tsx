@@ -240,6 +240,8 @@ interface WorkspaceStoreValue {
   workspaces: Workspace[];
   workspaceId: string;
   setWorkspaceId: (id: string) => void;
+  /** Reload bootstrap from API (tasks, milestones, etc.). */
+  refreshWorkspace: () => Promise<void>;
   createWorkspace: (input: {
     name: string;
     companyName?: string;
@@ -1003,6 +1005,13 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
     },
     [apiMode, reloadBootstrap]
   );
+
+  const refreshWorkspace = useCallback(async () => {
+    if (!apiMode) return;
+    const id = workspaceIdRef.current;
+    if (!id) return;
+    await reloadBootstrap(id);
+  }, [apiMode, reloadBootstrap]);
 
   const createWorkspace = useCallback(
     (input: {
@@ -3342,6 +3351,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       workspaces: workspaceDirectory,
       workspaceId,
       setWorkspaceId,
+      refreshWorkspace,
       createWorkspace,
       clients: clients.filter((c) => !c.workspaceId || c.workspaceId === workspaceId),
       team: team.filter((m) => !m.workspaceId || m.workspaceId === workspaceId),
@@ -3496,6 +3506,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       developers,
       savedOpportunityIds,
       setWorkspaceId,
+      refreshWorkspace,
       addProject,
       updateProject,
       archiveProject,
