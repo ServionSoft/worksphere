@@ -48,6 +48,7 @@ const AI_TYPES = [
   { value: "service_agreement", label: "Master Services Agreement (MSA)" },
   { value: "dpa", label: "Data Processing Agreement (DPA)" },
   { value: "sla", label: "Service Level Agreement (SLA)" },
+  { value: "change_request", label: "Change Request" },
   { value: "maintenance_agreement", label: "Maintenance Agreement" },
 ] as const;
 
@@ -75,17 +76,9 @@ const LINKED_REDIRECTS: Record<
     href: (id) => `/projects/${id}?tab=change-orders`,
     message: "Open the change-order workflow.",
   },
-  change_request: {
-    label: "Change Request",
-    href: (id) => `/projects/${id}?tab=change-orders`,
-    message: "Change requests use the change-order workflow.",
-  },
 };
 
-const MANUAL_CREATE_TYPES = [
-  ...AI_TYPES,
-  { value: "change_request", label: "Change Request (manual draft)" },
-] as const;
+const MANUAL_CREATE_TYPES = [...AI_TYPES] as const;
 
 type SectionDraft = {
   body: string;
