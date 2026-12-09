@@ -23,15 +23,12 @@ import { PriorityBadge } from "@/components/shared/priority-badge";
 import { ProjectHomeTab } from "@/components/projects/detail/project-home-tab";
 import { ProjectLifecycleTab } from "@/components/projects/detail/project-lifecycle-tab";
 import { ProjectStoryTab } from "@/components/projects/detail/project-story-tab";
-import { ProjectKanban } from "@/components/projects/detail/project-kanban";
 import { ProjectGantt } from "@/components/projects/detail/project-gantt";
-import { ProjectMilestones } from "@/components/projects/detail/project-milestones";
 import { ProjectScopeTab } from "@/components/projects/detail/project-scope-tab";
 import { ProjectProposalStudio } from "@/components/projects/detail/project-proposal-studio";
 import { ProjectNdaPanel } from "@/components/projects/detail/project-nda-panel";
 import { ProjectOnboardingPanel } from "@/components/projects/detail/project-onboarding-panel";
 import { ProjectResourceBoard } from "@/components/projects/detail/project-resource-board";
-import { ProductionPlanStudio } from "@/components/projects/detail/production-plan-studio";
 import { ProjectDocuments } from "@/components/projects/detail/project-documents";
 import { ProjectApprovals } from "@/components/projects/detail/project-approvals";
 import { ProjectActivity } from "@/components/projects/detail/project-activity";
@@ -51,7 +48,6 @@ import { demoId } from "@/lib/demo-clock";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
 import { useWorkspaceStore } from "@/lib/workspace-store";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 interface ProjectDetailPageProps {
@@ -67,13 +63,6 @@ export const PROJECT_PRIMARY_TABS = [
   { value: "team", label: "Team" },
   { value: "money", label: "Money" },
   { value: "more", label: "More" },
-] as const;
-
-const WORK_VIEWS = [
-  { value: "milestones", label: "Milestones" },
-  { value: "sprints", label: "Sprints" },
-  { value: "board", label: "Board" },
-  { value: "timeline", label: "Timeline" },
 ] as const;
 
 const MORE_VIEWS = [
@@ -94,14 +83,14 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   documents: { tab: "more", view: "documents" },
   approvals: { tab: "more", view: "approvals" },
   onboarding: { tab: "more", view: "onboarding" },
-  "production-plan": { tab: "work", view: "milestones" },
-  plan: { tab: "work", view: "milestones" },
-  milestones: { tab: "work", view: "milestones" },
-  sprints: { tab: "work", view: "sprints" },
+  "production-plan": { tab: "work" },
+  plan: { tab: "work" },
+  milestones: { tab: "work" },
+  sprints: { tab: "work" },
   resources: { tab: "team" },
-  timeline: { tab: "work", view: "timeline" },
-  board: { tab: "work", view: "board" },
-  tasks: { tab: "work", view: "board" },
+  timeline: { tab: "work" },
+  board: { tab: "work" },
+  tasks: { tab: "work" },
   finance: { tab: "money" },
   activity: { tab: "more", view: "activity" },
   home: { tab: "home" },
@@ -111,12 +100,6 @@ const LEGACY_TAB_MAP: Record<string, { tab: string; view?: string }> = {
   team: { tab: "team" },
   money: { tab: "money" },
   more: { tab: "more" },
-};
-
-/** Old Work sub-views remapped after Tasks / Full story were removed. */
-const WORK_VIEW_ALIASES: Record<string, string> = {
-  plan: "milestones",
-  tasks: "board",
 };
 
 /** @deprecated use PROJECT_PRIMARY_TABS — kept for any imports expecting old export */
@@ -149,10 +132,6 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     `worksphere.project.${projectId}.tab.v2`,
     "home"
   );
-  const [workView, setWorkView] = useLocalStorage(
-    `worksphere.project.${projectId}.workView`,
-    "milestones"
-  );
   const [moreView, setMoreView] = useLocalStorage(
     `worksphere.project.${projectId}.moreView`,
     "approvals"
@@ -176,21 +155,18 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     setMountedTab(next.tab);
     setTab(next.tab);
     if (next.tab === "work") {
-      const raw = viewFromQuery || next.view || "milestones";
+      const raw = viewFromQuery || next.view;
       if (raw === "story") {
         setMountedTab("more");
         setTab("more");
         setMoreView("story");
-        return;
       }
-      const v = WORK_VIEW_ALIASES[raw] ?? raw;
-      if (WORK_VIEWS.some((w) => w.value === v)) setWorkView(v);
     }
     if (next.tab === "more") {
       const v = viewFromQuery || next.view || "approvals";
       if (MORE_VIEWS.some((m) => m.value === v)) setMoreView(v);
     }
-  }, [tabFromQuery, viewFromQuery, setTab, setWorkView, setMoreView]);
+  }, [tabFromQuery, viewFromQuery, setTab, setMoreView]);
 
   const project = projects.find((p) => p.id === projectId);
 
@@ -206,11 +182,10 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   function goTab(nextTab: string, view?: string) {
     setMountedTab(nextTab);
     setTab(nextTab);
-    if (nextTab === "work" && view) setWorkView(view);
     if (nextTab === "more" && view) setMoreView(view);
     const qs = new URLSearchParams();
     qs.set("tab", nextTab);
-    if (view) qs.set("view", view);
+    if (nextTab === "more" && view) qs.set("view", view);
     router.replace(`/projects/${projectId}?${qs.toString()}`, { scroll: false });
   }
 
@@ -257,14 +232,10 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
       milestoneId: null,
       order: projectTasks.filter((t) => !t.parentId).length + 1,
     });
-    goTab("work", "board");
+    goTab("work");
     toast.success("Task created");
   }
 
-  const resolvedWorkView = WORK_VIEW_ALIASES[workView] ?? workView;
-  const activeWorkView = WORK_VIEWS.some((w) => w.value === resolvedWorkView)
-    ? resolvedWorkView
-    : "milestones";
   const activeMoreView =
     MORE_VIEWS.some((m) => m.value === moreView) ? moreView : "approvals";
 
@@ -406,43 +377,13 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
         </TabsContent>
 
         <TabsContent value="work" className="mt-4">
-          <div className="mb-4 flex flex-wrap gap-1.5">
-            {WORK_VIEWS.map((v) => (
-              <Button
-                key={v.value}
-                size="sm"
-                variant={activeWorkView === v.value ? "default" : "outline"}
-                className={cn(
-                  activeWorkView === v.value && "pointer-events-none"
-                )}
-                onClick={() => goTab("work", v.value)}
-              >
-                {v.label}
-              </Button>
-            ))}
-          </div>
-
-          {activeWorkView === "milestones" ? (
-            <ProjectMilestones projectId={project.id} />
-          ) : null}
-          {activeWorkView === "sprints" ? (
-            <ProductionPlanStudio project={project} sections="sprints" />
-          ) : null}
-          {activeWorkView === "board" ? (
-            <ProjectKanban
-              projectId={project.id}
-              onOpenTask={openTaskDetail}
-            />
-          ) : null}
-          {activeWorkView === "timeline" ? (
-            <ProjectGantt
-              project={project}
-              tasks={projectTasks}
-              interactive
-              onOpenTask={openTaskDetail}
-              onOpenMilestone={openMilestoneDetail}
-            />
-          ) : null}
+          <ProjectGantt
+            project={project}
+            tasks={projectTasks}
+            interactive
+            onOpenTask={openTaskDetail}
+            onOpenMilestone={openMilestoneDetail}
+          />
         </TabsContent>
 
         <TabsContent value="team" className="mt-4">

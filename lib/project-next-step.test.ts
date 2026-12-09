@@ -91,8 +91,8 @@ describe("buildProjectNextStep scenarios", () => {
       tasks: [],
       ndaPending: false,
     });
-    expect(step.cta).toBe("Milestones");
-    expect(step.href).toContain("view=milestones");
+    expect(step.cta).toBe("Open timeline");
+    expect(step.href).toContain("tab=work");
     expect(step.tone).toBe("sky");
   });
 
@@ -112,7 +112,7 @@ describe("buildProjectNextStep scenarios", () => {
       ndaPending: false,
     });
     expect(step.title).toBe("Design");
-    expect(step.href).toContain("view=timeline");
+    expect(step.href).toContain("tab=work");
     expect(step.tone).toBe("sky");
   });
 

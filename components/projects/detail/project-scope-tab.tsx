@@ -32,7 +32,7 @@ export function ProjectScopeTab({ project }: { project: Project }) {
     <div className="space-y-4">
       <SectionCard
         title="Scope of work"
-        description="Original client scope. AI suggestions and approved milestones are managed on the Milestones tab."
+        description="Original client scope. AI milestones, tasks, and sprints are managed on the Work timeline."
         action={
           <Button size="sm" disabled={!dirty} onClick={save}>
             Save scope

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { patchApiTask, type Sprint } from "@/lib/api/workspace-api";
@@ -11,6 +11,8 @@ import type { Milestone, Project, Task } from "@/lib/types";
 import { taskBarClass as statusColors } from "@/lib/status-colors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+
+export type GanttAssignee = { id: string; name: string };
 import {
   PX_PER_DAY,
   addDays,
@@ -26,8 +28,8 @@ import {
 } from "@/components/gantt/gantt-scale";
 
 const LEFT_W_COMPACT = 280;
-const COL_TASK = 200;
-const COL_ASSIGNED = 110;
+const COL_TASK = 220;
+const COL_ASSIGNED = 128;
 const COL_PROGRESS = 72;
 const COL_START = 78;
 const COL_END = 78;
@@ -117,6 +119,18 @@ export interface WorkspaceGanttProps {
   /** When set, hide project group headers (single-project view). */
   singleProject?: boolean;
   className?: string;
+  assignees?: GanttAssignee[];
+  assignBusyId?: string | null;
+  suggestBusyMilestoneId?: string | null;
+  onAssignTask?: (
+    taskId: string,
+    assignee: GanttAssignee | null
+  ) => void | Promise<void>;
+  onAssignSprintTasks?: (
+    sprintId: string,
+    assignee: GanttAssignee | null
+  ) => void | Promise<void>;
+  onSuggestSprints?: (milestoneId: string) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void;
   onOpenMilestone?: (milestoneId: string) => void;
 }
@@ -146,10 +160,18 @@ export function WorkspaceGantt({
   interactive = false,
   singleProject = false,
   className,
+  assignees = [],
+  assignBusyId = null,
+  suggestBusyMilestoneId = null,
+  onAssignTask,
+  onAssignSprintTasks,
+  onSuggestSprints,
   onOpenTask,
   onOpenMilestone,
 }: WorkspaceGanttProps) {
   const { updateTask, workspaceId } = useWorkspaceStore();
+  const canAssign = Boolean(interactive && onAssignTask);
+  const canAssignSprint = Boolean(interactive && onAssignSprintTasks);
   const [zoom, setZoom] = useState<GanttZoom>("week");
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => new Set()
@@ -903,27 +925,54 @@ export function WorkspaceGantt({
                   <span className="size-3.5" />
                 );
                 if (scheduleLayout) {
+                  const sprintBusy =
+                    suggestBusyMilestoneId === row.milestoneId;
                   return (
-                    <button
+                    <div
                       key={row.key}
-                      type="button"
-                      className="grid w-full border-b border-border border-l-4 border-l-amber-500 bg-amber-50/40 text-left hover:bg-amber-50/70"
+                      className="grid w-full border-b border-border border-l-4 border-l-amber-500 bg-amber-50/40"
                       style={{
                         height: ROW_H,
                         gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
                       }}
-                      onClick={() => {
-                        if (row.hasChildren) toggleMilestone(row.milestoneId);
-                        else onOpenMilestone?.(row.milestoneId);
-                      }}
-                      onDoubleClick={() => onOpenMilestone?.(row.milestoneId)}
-                      aria-expanded={open}
                     >
-                      <div className="flex min-w-0 items-center gap-1 border-r border-border/60 px-2">
-                        {chevron}
-                        <span className="truncate text-xs font-semibold">
-                          {row.title}
-                        </span>
+                      <div className="flex min-w-0 items-center gap-1 border-r border-border/60 px-1.5">
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 text-left hover:bg-amber-100/70"
+                          onClick={() => {
+                            if (row.hasChildren)
+                              toggleMilestone(row.milestoneId);
+                            else onOpenMilestone?.(row.milestoneId);
+                          }}
+                          onDoubleClick={() =>
+                            onOpenMilestone?.(row.milestoneId)
+                          }
+                          aria-expanded={open}
+                        >
+                          {chevron}
+                          <span className="truncate text-xs font-semibold">
+                            {row.title}
+                          </span>
+                        </button>
+                        {onSuggestSprints ? (
+                          <button
+                            type="button"
+                            className="shrink-0 rounded p-1 text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                            title="AI suggest sprints from this milestone"
+                            disabled={sprintBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onSuggestSprints(row.milestoneId);
+                            }}
+                          >
+                            {sprintBusy ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="size-3.5" />
+                            )}
+                          </button>
+                        ) : null}
                       </div>
                       <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
                         —
@@ -939,7 +988,7 @@ export function WorkspaceGantt({
                           ? formatShortDate(row.endDate || row.dueDate)
                           : "—"}
                       </div>
-                    </button>
+                    </div>
                   );
                 }
                 return (
@@ -1019,8 +1068,51 @@ export function WorkspaceGantt({
                           {row.title}
                         </button>
                       </div>
-                      <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
-                        {row.taskCount} task{row.taskCount === 1 ? "" : "s"}
+                      <div className="flex items-center border-r border-border/60 px-1">
+                        {canAssignSprint && row.sprintId ? (
+                          <select
+                            className="h-7 w-full truncate rounded border border-transparent bg-transparent px-1 text-[11px] text-sky-900 outline-none hover:border-border focus:border-sky-400"
+                            aria-label={`Assign sprint ${row.title}`}
+                            disabled={assignBusyId === `sprint-${row.sprintId}`}
+                            defaultValue=""
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              e.target.value = "";
+                              if (!row.sprintId) return;
+                              if (value === "") return;
+                              if (value === "__unassign__") {
+                                void onAssignSprintTasks?.(row.sprintId, null);
+                                return;
+                              }
+                              const person = assignees.find(
+                                (a) => a.id === value
+                              );
+                              if (person) {
+                                void onAssignSprintTasks?.(
+                                  row.sprintId,
+                                  person
+                                );
+                              }
+                            }}
+                          >
+                            <option value="" disabled>
+                              {assignBusyId === `sprint-${row.sprintId}`
+                                ? "…"
+                                : "Assign all"}
+                            </option>
+                            {assignees.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                            <option value="__unassign__">Unassign</option>
+                          </select>
+                        ) : (
+                          <span className="px-1 text-[10px] text-muted-foreground">
+                            {row.taskCount} task
+                            {row.taskCount === 1 ? "" : "s"}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs text-muted-foreground">
                         —
@@ -1129,10 +1221,45 @@ export function WorkspaceGantt({
                         {task.title}
                       </button>
                     </div>
-                    <div className="flex items-center border-r border-border/60 px-2">
-                      <span className="truncate text-xs text-muted-foreground">
-                        {task.assigneeName || "—"}
-                      </span>
+                    <div className="flex items-center border-r border-border/60 px-1">
+                      {canAssign ? (
+                        <select
+                          className="h-7 w-full truncate rounded border border-transparent bg-transparent px-1 text-[11px] outline-none hover:border-border focus:border-sky-400"
+                          aria-label={`Assign ${task.title}`}
+                          value={task.assigneeId || ""}
+                          disabled={assignBusyId === task.id}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            if (!value) {
+                              void onAssignTask?.(task.id, null);
+                              return;
+                            }
+                            const person = assignees.find(
+                              (a) => a.id === value
+                            );
+                            if (person) void onAssignTask?.(task.id, person);
+                          }}
+                        >
+                          <option value="">
+                            {assignBusyId === task.id ? "…" : "Unassigned"}
+                          </option>
+                          {assignees.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                          {task.assigneeId &&
+                          !assignees.some((a) => a.id === task.assigneeId) ? (
+                            <option value={task.assigneeId}>
+                              {task.assigneeName || "Current"}
+                            </option>
+                          ) : null}
+                        </select>
+                      ) : (
+                        <span className="truncate px-1 text-xs text-muted-foreground">
+                          {task.assigneeName || "—"}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
                       {progress}%

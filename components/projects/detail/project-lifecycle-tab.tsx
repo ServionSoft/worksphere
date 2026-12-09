@@ -125,7 +125,7 @@ export function ProjectLifecycleTab({
               variant="outline"
               render={
                 <Link
-                  href={`/projects/${project.id}?tab=work&view=timeline`}
+                  href={`/projects/${project.id}?tab=work`}
                 />
               }
               nativeButton={false}
@@ -182,7 +182,7 @@ export function ProjectLifecycleTab({
               variant="outline"
               render={
                 <Link
-                  href={`/projects/${project.id}?tab=work&view=milestones`}
+                  href={`/projects/${project.id}?tab=work`}
                 />
               }
               nativeButton={false}
@@ -383,7 +383,7 @@ function PhasePlan({
             size="xs"
             variant="ghost"
             render={
-              <Link href={`/projects/${project.id}?tab=work&view=sprints`} />
+              <Link href={`/projects/${project.id}?tab=work`} />
             }
             nativeButton={false}
           >
@@ -439,7 +439,7 @@ function PhasePlan({
             size="xs"
             variant="ghost"
             render={
-              <Link href={`/projects/${project.id}?tab=work&view=board`} />
+              <Link href={`/projects/${project.id}?tab=work`} />
             }
             nativeButton={false}
           >

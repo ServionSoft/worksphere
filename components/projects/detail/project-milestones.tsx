@@ -260,7 +260,7 @@ export function ProjectMilestones({
       toast.success(
         stillSuggested
           ? "Milestone approved — approve remaining suggested milestones, then Approve production plan"
-          : "Milestone approved — if the plan is still draft, open Work → Milestones → Approve production plan"
+          : "Milestone approved — if the plan is still draft, open Work → Approve plan"
       );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Approve failed");
@@ -283,8 +283,8 @@ export function ProjectMilestones({
       const suggestedLeft = items.some((x) => x.planStatus === "suggested");
       toast.error(
         suggestedLeft
-          ? "Approve every suggested milestone, then Approve production plan (Work → Milestones)"
-          : "Approve the production plan before publishing (Work → Milestones → Approve)"
+          ? "Approve every suggested milestone, then Approve production plan (Work → Approve plan)"
+          : "Approve the production plan before publishing (Work → Approve plan)"
       );
       return;
     }
@@ -307,7 +307,7 @@ export function ProjectMilestones({
       toast.error(msg, {
         description:
           msg.toLowerCase().includes("production plan")
-            ? "Open Work → Milestones and click Approve production plan"
+            ? "Open Work and click Approve plan"
             : undefined,
       });
     } finally {

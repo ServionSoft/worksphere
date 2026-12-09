@@ -50,8 +50,8 @@ export function buildProjectNextStep(input: {
     return {
       title: "Create milestones",
       detail: "Break approved scope into Planning → Design → Development.",
-      href: `/projects/${project.id}?tab=work&view=milestones`,
-      cta: "Milestones",
+      href: `/projects/${project.id}?tab=work`,
+      cta: "Open timeline",
       tone: "sky",
     };
   }
@@ -76,8 +76,8 @@ export function buildProjectNextStep(input: {
     return {
       title: active.title,
       detail: `${active.progress}% · finish tasks → approve → pay`,
-      href: `/projects/${project.id}?tab=work&view=timeline`,
-      cta: "Timeline",
+      href: `/projects/${project.id}?tab=work`,
+      cta: "Open timeline",
       tone: "sky",
     };
   }
