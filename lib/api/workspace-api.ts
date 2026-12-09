@@ -2139,6 +2139,35 @@ export type DocumentTemplateRow = {
   updatedAt: string;
 };
 
+export type DocumentTemplateSection = {
+  key: string;
+  title: string;
+  required?: boolean;
+  help?: string;
+  fieldType?: string;
+};
+
+export type DocumentTemplateVersionRow = {
+  id: string;
+  templateId: string;
+  versionNumber: number;
+  status: string;
+  schemaJson: {
+    sections?: DocumentTemplateSection[];
+    [key: string]: unknown;
+  };
+  defaultContentJson: Record<string, unknown>;
+  aiSystemPrompt: string;
+  changeSummary: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DocumentTemplateDetail = DocumentTemplateRow & {
+  versions: DocumentTemplateVersionRow[];
+};
+
 export type DocumentWorkspaceItem = {
   id: string;
   workspaceId: string;
@@ -2284,6 +2313,16 @@ export function listApiDocumentTemplates(
   const qs = q.toString();
   return apiFetch<DocumentTemplateRow[]>(
     `/api/workspaces/${workspaceId}/document-templates${qs ? `?${qs}` : ""}`,
+    { workspaceId }
+  );
+}
+
+export function getApiDocumentTemplate(
+  workspaceId: string,
+  templateId: string
+) {
+  return apiFetch<DocumentTemplateDetail>(
+    `/api/workspaces/${workspaceId}/document-templates/${templateId}`,
     { workspaceId }
   );
 }
