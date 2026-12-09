@@ -23,8 +23,6 @@ import {
   getApiManagedDocumentAiContext,
   getApiProjectDocumentWorkspace,
   rebuildApiProjectDocumentRegistry,
-  regenerateApiManagedDocumentSections,
-  saveApiManagedDocumentVersion,
   type AiDocumentContextPreview,
   type AiDocumentGenerationMeta,
   type DocumentWorkspaceItem,
@@ -34,6 +32,7 @@ import {
 import { isApiDataSource } from "@/lib/data-source";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { ProjectDocuments } from "@/components/projects/detail/project-documents";
+import { ManagedDocumentStudio } from "@/components/documents/managed-document-studio";
 
 const AI_TYPES = [
   { value: "discovery_questionnaire", label: "Discovery Questionnaire" },
@@ -156,11 +155,11 @@ export function ProjectDocumentWorkspace({
   const [typeCode, setTypeCode] = useState<string>("brd");
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [activeDoc, setActiveDoc] = useState<ManagedDocumentRow | null>(null);
   const [draftSections, setDraftSections] = useState<Record<string, SectionDraft>>(
     {}
   );
-  const [saving, setSaving] = useState(false);
 
   const [aiOpen, setAiOpen] = useState(false);
   const [aiType, setAiType] = useState<string>("brd");
@@ -172,9 +171,6 @@ export function ProjectDocumentWorkspace({
   const [aiMeta, setAiMeta] = useState<AiDocumentGenerationMeta | null>(null);
   const [aiLoadingPreview, setAiLoadingPreview] = useState(false);
   const [aiGenerating, setAiGenerating] = useState(false);
-  const [regenKey, setRegenKey] = useState<string | null>(null);
-  const [regenInstructions, setRegenInstructions] = useState("");
-  const [regenBusy, setRegenBusy] = useState(false);
 
   const reload = useCallback(async () => {
     if (!isApiDataSource()) {
@@ -284,48 +280,12 @@ export function ProjectDocumentWorkspace({
   }
 
   async function openManaged(id: string) {
+    setActiveDocId(id);
     try {
       const doc = await getApiManagedDocument(workspace.id, id);
       applyDocToEditor(doc);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Open failed");
-    }
-  }
-
-  async function saveContent() {
-    if (!activeDoc?.id) return;
-    setSaving(true);
-    try {
-      const contentJson: Record<
-        string,
-        {
-          body: string;
-          tables: unknown[];
-          adminEdited: boolean;
-          source: string;
-        }
-      > = {};
-      const adminEditedSections: string[] = [];
-      for (const [key, section] of Object.entries(draftSections)) {
-        contentJson[key] = {
-          body: section.body,
-          tables: [],
-          adminEdited: section.adminEdited,
-          source: section.adminEdited ? "admin" : section.source,
-        };
-        if (section.adminEdited) adminEditedSections.push(key);
-      }
-      await saveApiManagedDocumentVersion(workspace.id, activeDoc.id, {
-        contentJson,
-        adminEditedSections,
-      });
-      toast.success("Draft saved");
-      await openManaged(activeDoc.id);
-      await reload();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -384,48 +344,6 @@ export function ProjectDocumentWorkspace({
       return;
     }
     await runAiGenerate({ replaceAdminEdited: false });
-  }
-
-  async function regenerateSection(sectionKey: string) {
-    if (!activeDoc?.currentVersion?.id) {
-      toast.error("Open a draft document first");
-      return;
-    }
-    const isAdmin = draftSections[sectionKey]?.adminEdited;
-    let replaceAdminEdited = false;
-    if (isAdmin) {
-      const ok = window.confirm(
-        `Section "${sectionKey}" was admin-edited. Replace it with a new AI draft?`
-      );
-      if (!ok) return;
-      replaceAdminEdited = true;
-    }
-    setRegenBusy(true);
-    try {
-      const result = await regenerateApiManagedDocumentSections(
-        workspace.id,
-        activeDoc.id,
-        activeDoc.currentVersion.id,
-        {
-          sectionKeys: [sectionKey],
-          additionalInstructions: regenInstructions.trim() || undefined,
-          replaceAdminEdited,
-        }
-      );
-      setAiMeta(result.generationMeta);
-      if (result.document) {
-        applyDocToEditor(result.document, result.generationMeta);
-      }
-      setRegenKey(null);
-      setRegenInstructions("");
-      toast.success(`Section "${sectionKey}" regenerated`);
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message : "Section regeneration failed"
-      );
-    } finally {
-      setRegenBusy(false);
-    }
   }
 
   function openItem(item: DocumentWorkspaceItem) {
@@ -694,171 +612,18 @@ export function ProjectDocumentWorkspace({
         </div>
       </SectionCard>
 
-      {activeDoc ? (
-        <SectionCard
-          title={`${activeDoc.title} (${activeDoc.referenceCode || activeDoc.typeCode})`}
-          description="Structured draft editor. AI sections and admin edits are labeled. TipTap rich editing is Phase 4."
-          action={
-            <div className="flex gap-1.5">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setActiveDoc(null);
-                  setDraftSections({});
-                }}
-              >
-                Close
-              </Button>
-              <Button
-                size="sm"
-                disabled={saving}
-                onClick={() => void saveContent()}
-              >
-                Save draft
-              </Button>
-            </div>
-          }
-        >
-          <p className="mb-3 text-xs text-muted-foreground">
-            Status: {activeDoc.status} · Visibility: {activeDoc.visibility} ·
-            Version: v{activeDoc.currentVersion?.versionNumber ?? "—"} · Source:{" "}
-            {activeDoc.currentVersion?.source ?? "manual"}
-          </p>
-
-          {aiMeta ? (
-            <div className="mb-4 space-y-2">
-              <MetaPanel
-                title="Missing information"
-                items={aiMeta.missingInformation}
-                tone="amber"
-              />
-              <MetaPanel
-                title="Assumptions"
-                items={aiMeta.assumptions}
-                tone="sky"
-              />
-              <MetaPanel
-                title="Contradictions"
-                items={aiMeta.contradictions}
-                tone="rose"
-              />
-              <MetaPanel
-                title="Warnings"
-                items={aiMeta.warnings}
-                tone="amber"
-              />
-              {aiMeta.preservedAdminSections?.length ? (
-                <MetaPanel
-                  title="Preserved admin-edited sections"
-                  items={aiMeta.preservedAdminSections}
-                  tone="slate"
-                />
-              ) : null}
-            </div>
-          ) : null}
-
-          {activeDoc.versions && activeDoc.versions.length > 0 ? (
-            <div className="mb-4 rounded-lg border border-border px-3 py-2">
-              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Version history
-              </p>
-              <ul className="space-y-1 text-xs text-muted-foreground">
-                {activeDoc.versions.map((v) => (
-                  <li key={v.id}>
-                    v{v.versionNumber} · {v.status} · {v.source} ·{" "}
-                    {new Date(v.createdAt).toLocaleString()}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <div className="space-y-3">
-            {Object.keys(draftSections).length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No sections yet. Generate with AI or create from a template.
-              </p>
-            ) : (
-              Object.entries(draftSections).map(([key, section]) => (
-                <div
-                  key={key}
-                  className="space-y-1 rounded-lg border border-border p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      {key.replace(/_/g, " ")}
-                    </label>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={section.adminEdited ? "secondary" : "outline"}
-                      >
-                        {section.adminEdited
-                          ? "Admin edited"
-                          : section.source === "ai"
-                            ? "AI generated"
-                            : "Manual"}
-                      </Badge>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={regenBusy}
-                        onClick={() =>
-                          setRegenKey((prev) => (prev === key ? null : key))
-                        }
-                      >
-                        Regenerate section
-                      </Button>
-                    </div>
-                  </div>
-                  <Textarea
-                    value={section.body}
-                    rows={5}
-                    onChange={(e) =>
-                      setDraftSections((prev) => ({
-                        ...prev,
-                        [key]: {
-                          body: e.target.value,
-                          adminEdited: true,
-                          source: "admin",
-                        },
-                      }))
-                    }
-                  />
-                  {regenKey === key ? (
-                    <div className="space-y-2 rounded-md border border-dashed border-border p-2">
-                      <Textarea
-                        placeholder="Optional instructions for this section only"
-                        rows={2}
-                        value={regenInstructions}
-                        onChange={(e) => setRegenInstructions(e.target.value)}
-                      />
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          disabled={regenBusy}
-                          onClick={() => void regenerateSection(key)}
-                        >
-                          {regenBusy ? "Regenerating…" : "Apply regeneration"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setRegenKey(null);
-                            setRegenInstructions("");
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ))
-            )}
-          </div>
-        </SectionCard>
+      {activeDocId ? (
+        <ManagedDocumentStudio
+          workspaceId={workspace.id}
+          documentId={activeDocId}
+          generationMeta={aiMeta}
+          onClose={() => {
+            setActiveDocId(null);
+            setActiveDoc(null);
+            setDraftSections({});
+            void reload();
+          }}
+        />
       ) : null}
 
       <ProjectDocuments projectId={projectId} />

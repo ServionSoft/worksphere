@@ -2204,6 +2204,8 @@ export type ManagedDocumentRow = {
     aiContextSnapshot?: unknown;
     aiAssumptions?: string[];
     adminEditedSections?: string[];
+    pdfDocumentId?: string | null;
+    docxDocumentId?: string | null;
   };
   versions?: Array<{
     id: string;
@@ -2450,6 +2452,56 @@ export function regenerateApiManagedDocumentSections(
       workspaceId,
       body: JSON.stringify(body),
     }
+  );
+}
+
+export type ManagedPdfExportResult = {
+  persisted: boolean;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  base64?: string;
+  documentId?: string;
+  storagePath?: string;
+  versionId?: string;
+  managedDocumentId?: string;
+  meta?: {
+    title: string;
+    isDraft: boolean;
+    versionNumber: number;
+  };
+};
+
+export function exportApiManagedDocumentPdf(
+  workspaceId: string,
+  documentId: string,
+  body?: { versionId?: string; persist?: boolean }
+) {
+  return apiFetch<ManagedPdfExportResult>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/export-pdf`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify(body ?? {}),
+    }
+  );
+}
+
+export function downloadApiManagedDocumentVersionPdf(
+  workspaceId: string,
+  documentId: string,
+  versionId: string
+) {
+  return apiFetch<{
+    url: string;
+    name: string;
+    kind: string;
+    versionId: string;
+    versionNumber: number;
+    pdfDocumentId: string;
+  }>(
+    `/api/workspaces/${workspaceId}/managed-documents/${documentId}/versions/${versionId}/pdf`,
+    { workspaceId }
   );
 }
 
