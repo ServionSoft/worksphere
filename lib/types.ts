@@ -140,6 +140,8 @@ export interface Task {
   priority: Priority;
   startDate: string;
   dueDate: string;
+  /** Explicit 0–100 completion; null falls back to status mapping in Gantt. */
+  progress?: number | null;
   assigneeId: string;
   assigneeName: string;
   parentId?: string | null;

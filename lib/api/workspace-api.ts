@@ -1071,6 +1071,7 @@ export function patchApiTask(
       priority: patch.priority,
       startDate: patch.startDate,
       dueDate: patch.dueDate,
+      progress: patch.progress,
       assigneeProfileId: patch.assigneeId,
       parentId: patch.parentId,
       milestoneId: patch.milestoneId,

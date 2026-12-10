@@ -55,6 +55,18 @@ function progressFromStatus(status: Task["status"]): number {
   }
 }
 
+function taskProgressPercent(task: Task): number {
+  if (typeof task.progress === "number" && Number.isFinite(task.progress)) {
+    return Math.min(100, Math.max(0, Math.round(task.progress)));
+  }
+  return progressFromStatus(task.status);
+}
+
+function toDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return iso.slice(0, 10);
+}
+
 const SPRINT_PILL_COLORS = [
   "bg-sky-500/90 text-white",
   "bg-indigo-500/90 text-white",
@@ -664,6 +676,47 @@ export function WorkspaceGantt({
     [apiMode, updateTask, workspaceId]
   );
 
+  const persistProgress = useCallback(
+    async (taskId: string, next: number, prev: number | null | undefined) => {
+      const clamped = Math.min(100, Math.max(0, Math.round(next)));
+      if (prev != null && clamped === prev) return;
+      setSavingId(taskId);
+      updateTask(taskId, { progress: clamped }, { remote: false });
+      try {
+        if (apiMode) {
+          if (!workspaceId) throw new Error("No workspace selected");
+          await patchApiTask(workspaceId, taskId, { progress: clamped });
+        }
+      } catch (err) {
+        updateTask(taskId, { progress: prev ?? null }, { remote: false });
+        const message =
+          err instanceof Error ? err.message : "Failed to save progress";
+        toast.error("Could not update progress", { description: message });
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [apiMode, updateTask, workspaceId]
+  );
+
+  const commitTaskDates = useCallback(
+    (task: Task, nextStart: string, nextDue: string) => {
+      const start = nextStart || task.startDate;
+      const due = nextDue || task.dueDate;
+      if (!start || !due) {
+        toast.error("Start and end dates are required");
+        return;
+      }
+      const clamped = clampRange(start, due);
+      void persistDates(
+        task.id,
+        { startDate: clamped.start, dueDate: clamped.end },
+        { startDate: task.startDate, dueDate: task.dueDate }
+      );
+    },
+    [persistDates]
+  );
+
   const applyDragDelta = useCallback(
     (state: DragState, clientX: number): DragState => {
       const dx = clientX - state.originX;
@@ -1211,7 +1264,7 @@ export function WorkspaceGantt({
               const task = displayTask(row.task);
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
-              const progress = progressFromStatus(task.status);
+              const progress = taskProgressPercent(task);
               if (scheduleLayout) {
                 return (
                   <div
@@ -1295,14 +1348,77 @@ export function WorkspaceGantt({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
-                      {progress}%
+                    <div className="flex items-center justify-end border-r border-border/60 px-1">
+                      {interactive ? (
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          aria-label={`Progress for ${task.title}`}
+                          className="h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-xs tabular-nums outline-none hover:border-border focus:border-sky-400"
+                          defaultValue={progress}
+                          key={`${task.id}-progress-${progress}`}
+                          disabled={savingId === task.id}
+                          onBlur={(e) => {
+                            const raw = Number(e.target.value);
+                            if (!Number.isFinite(raw)) {
+                              e.target.value = String(progress);
+                              return;
+                            }
+                            void persistProgress(task.id, raw, task.progress);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                        />
+                      ) : (
+                        <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                          {progress}%
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
-                      {formatShortDate(task.startDate)}
+                    <div className="flex items-center justify-end border-r border-border/60 px-1">
+                      {interactive ? (
+                        <input
+                          type="date"
+                          aria-label={`Start date for ${task.title}`}
+                          className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
+                          value={toDateInputValue(task.startDate)}
+                          disabled={savingId === task.id}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            if (!value) return;
+                            commitTaskDates(task, value, task.dueDate);
+                          }}
+                        />
+                      ) : (
+                        <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                          {formatShortDate(task.startDate)}
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
-                      {formatShortDate(task.dueDate)}
+                    <div className="flex items-center justify-end px-1">
+                      {interactive ? (
+                        <input
+                          type="date"
+                          aria-label={`End date for ${task.title}`}
+                          className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
+                          value={toDateInputValue(task.dueDate)}
+                          disabled={savingId === task.id}
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            if (!value) return;
+                            commitTaskDates(task, task.startDate, value);
+                          }}
+                        />
+                      ) : (
+                        <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                          {formatShortDate(task.dueDate)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -1571,7 +1687,7 @@ export function WorkspaceGantt({
               const canDrag = interactive && !savingId;
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
-              const progress = progressFromStatus(task.status);
+              const progress = taskProgressPercent(task);
               const outsideSprint =
                 row.sprintId &&
                 (() => {
@@ -1603,7 +1719,7 @@ export function WorkspaceGantt({
                       outsideSprint && "ring-1 ring-amber-400"
                     )}
                     style={{ left, width, height: BAR_H }}
-                    title={`${task.title} · ${progress}% (${task.status})${
+                    title={`${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
                       outsideSprint ? " · outside sprint dates" : ""
                     }`}
                     onPointerDown={
