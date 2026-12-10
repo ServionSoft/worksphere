@@ -23,6 +23,10 @@ const GANTT_BAR_MILESTONE_COMPLETE = "#A3A3A3";
 
 export type GanttAssignee = { id: string; name: string };
 import {
+  GanttDateCell,
+  GanttProgressCell,
+} from "@/components/gantt/gantt-edit-cells";
+import {
   PX_PER_DAY,
   addDays,
   buildTicks,
@@ -39,9 +43,9 @@ import {
 const LEFT_W_COMPACT = 280;
 const COL_TASK = 220;
 const COL_ASSIGNED = 128;
-const COL_PROGRESS = 72;
-const COL_START = 78;
-const COL_END = 78;
+const COL_PROGRESS = 84;
+const COL_START = 86;
+const COL_END = 86;
 const LEFT_W_SCHEDULE =
   COL_TASK + COL_ASSIGNED + COL_PROGRESS + COL_START + COL_END;
 const ROW_H = 40;
@@ -69,11 +73,6 @@ function taskProgressPercent(task: Task): number {
     return Math.min(100, Math.max(0, Math.round(task.progress)));
   }
   return progressFromStatus(task.status);
-}
-
-function toDateInputValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  return iso.slice(0, 10);
 }
 
 const SPRINT_PILL_COLORS = [
@@ -1154,124 +1153,65 @@ export function WorkspaceGantt({
                       <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
                         —
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-1">
-                        {(() => {
-                          const milestoneProgress =
+                      <div className="flex items-center border-r border-border/60">
+                        <GanttProgressCell
+                          value={
                             milestoneProgressDraft[row.milestoneId] ??
-                            Math.round(row.progress);
-                          return interactive ? (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={1}
-                              aria-label={`Progress for milestone ${row.title}`}
-                              className="h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-xs tabular-nums outline-none hover:border-border focus:border-amber-400"
-                              value={milestoneProgress}
-                              disabled={savingId === row.milestoneId}
-                              onFocus={(e) => {
-                                e.currentTarget.dataset.prevProgress = String(
-                                  Math.round(row.progress)
-                                );
-                              }}
-                              onChange={(e) => {
-                                const raw = Number(e.target.value);
-                                if (!Number.isFinite(raw)) return;
-                                const clamped = Math.min(
-                                  100,
-                                  Math.max(0, Math.round(raw))
-                                );
-                                setMilestoneProgressDraft((d) => ({
-                                  ...d,
-                                  [row.milestoneId]: clamped,
-                                }));
-                              }}
-                              onBlur={(e) => {
-                                const raw = Number(e.target.value);
-                                if (!Number.isFinite(raw)) return;
-                                const prevRaw =
-                                  e.currentTarget.dataset.prevProgress;
-                                const prev = Number(prevRaw);
-                                persistMilestoneProgress(
-                                  row.milestoneId,
-                                  raw,
-                                  Number.isFinite(prev) ? prev : row.progress
-                                );
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  (e.target as HTMLInputElement).blur();
-                                }
-                              }}
-                            />
-                          ) : (
-                            <span className="px-1 text-xs tabular-nums text-muted-foreground">
-                              {milestoneProgress}%
-                            </span>
-                          );
-                        })()}
+                            Math.round(row.progress)
+                          }
+                          disabled={!interactive || savingId === row.milestoneId}
+                          accent="amber"
+                          ariaLabel={`Progress for milestone ${row.title}`}
+                          onCommit={(next) => {
+                            setMilestoneProgressDraft((d) => ({
+                              ...d,
+                              [row.milestoneId]: next,
+                            }));
+                            persistMilestoneProgress(
+                              row.milestoneId,
+                              next,
+                              row.progress
+                            );
+                          }}
+                        />
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-1">
-                        {interactive ? (
-                          <input
-                            type="date"
-                            aria-label={`Start date for milestone ${row.title}`}
-                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-amber-400"
-                            value={toDateInputValue(row.startDate)}
-                            disabled={savingId === row.milestoneId}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              if (!value) return;
-                              commitMilestoneDates(
-                                row.milestoneId,
-                                value,
-                                row.endDate || row.dueDate || "",
-                                {
-                                  startDate: row.startDate,
-                                  dueDate: row.endDate || row.dueDate,
-                                }
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                            {row.startDate
-                              ? formatShortDate(row.startDate)
-                              : "—"}
-                          </span>
-                        )}
+                      <div className="flex items-center border-r border-border/60">
+                        <GanttDateCell
+                          value={row.startDate}
+                          disabled={!interactive || savingId === row.milestoneId}
+                          ariaLabel={`Start date for milestone ${row.title}`}
+                          emptyLabel="Start"
+                          onCommit={(value) =>
+                            commitMilestoneDates(
+                              row.milestoneId,
+                              value,
+                              row.endDate || row.dueDate || "",
+                              {
+                                startDate: row.startDate,
+                                dueDate: row.endDate || row.dueDate,
+                              }
+                            )
+                          }
+                        />
                       </div>
-                      <div className="flex items-center justify-end px-1">
-                        {interactive ? (
-                          <input
-                            type="date"
-                            aria-label={`Deadline for milestone ${row.title}`}
-                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-amber-400"
-                            value={toDateInputValue(
-                              row.endDate || row.dueDate
-                            )}
-                            disabled={savingId === row.milestoneId}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              if (!value) return;
-                              commitMilestoneDates(
-                                row.milestoneId,
-                                row.startDate || "",
-                                value,
-                                {
-                                  startDate: row.startDate,
-                                  dueDate: row.endDate || row.dueDate,
-                                }
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                            {row.endDate || row.dueDate
-                              ? formatShortDate(row.endDate || row.dueDate)
-                              : "—"}
-                          </span>
-                        )}
+                      <div className="flex items-center">
+                        <GanttDateCell
+                          value={row.endDate || row.dueDate}
+                          disabled={!interactive || savingId === row.milestoneId}
+                          ariaLabel={`Deadline for milestone ${row.title}`}
+                          emptyLabel="Deadline"
+                          onCommit={(value) =>
+                            commitMilestoneDates(
+                              row.milestoneId,
+                              row.startDate || "",
+                              value,
+                              {
+                                startDate: row.startDate,
+                                dueDate: row.endDate || row.dueDate,
+                              }
+                            )
+                          }
+                        />
                       </div>
                     </div>
                   );
@@ -1405,65 +1345,53 @@ export function WorkspaceGantt({
                       <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs text-muted-foreground">
                         —
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-1">
-                        {interactive && row.sprintId ? (
-                          <input
-                            type="date"
-                            aria-label={`Start date for sprint ${row.title}`}
-                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
-                            value={toDateInputValue(row.startDate)}
-                            disabled={savingId === row.sprintId}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              if (!value || !row.sprintId) return;
-                              void commitSprintDates(
-                                row.sprintId,
-                                value,
-                                row.endDate || "",
-                                {
-                                  startDate: row.startDate,
-                                  endDate: row.endDate,
-                                }
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                            {row.startDate
-                              ? formatShortDate(row.startDate)
-                              : "—"}
-                          </span>
-                        )}
+                      <div className="flex items-center border-r border-border/60">
+                        <GanttDateCell
+                          value={row.startDate}
+                          disabled={
+                            !interactive ||
+                            !row.sprintId ||
+                            savingId === row.sprintId
+                          }
+                          ariaLabel={`Start date for sprint ${row.title}`}
+                          emptyLabel="Start"
+                          onCommit={(value) => {
+                            if (!row.sprintId) return;
+                            void commitSprintDates(
+                              row.sprintId,
+                              value,
+                              row.endDate || "",
+                              {
+                                startDate: row.startDate,
+                                endDate: row.endDate,
+                              }
+                            );
+                          }}
+                        />
                       </div>
-                      <div className="flex items-center justify-end px-1">
-                        {interactive && row.sprintId ? (
-                          <input
-                            type="date"
-                            aria-label={`End date for sprint ${row.title}`}
-                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
-                            value={toDateInputValue(row.endDate)}
-                            disabled={savingId === row.sprintId}
-                            onChange={(e) => {
-                              const value = e.target.value;
-                              if (!value || !row.sprintId) return;
-                              void commitSprintDates(
-                                row.sprintId,
-                                row.startDate || "",
-                                value,
-                                {
-                                  startDate: row.startDate,
-                                  endDate: row.endDate,
-                                }
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                            {row.endDate
-                              ? formatShortDate(row.endDate)
-                              : "—"}
-                          </span>
-                        )}
+                      <div className="flex items-center">
+                        <GanttDateCell
+                          value={row.endDate}
+                          disabled={
+                            !interactive ||
+                            !row.sprintId ||
+                            savingId === row.sprintId
+                          }
+                          ariaLabel={`End date for sprint ${row.title}`}
+                          emptyLabel="End"
+                          onCommit={(value) => {
+                            if (!row.sprintId) return;
+                            void commitSprintDates(
+                              row.sprintId,
+                              row.startDate || "",
+                              value,
+                              {
+                                startDate: row.startDate,
+                                endDate: row.endDate,
+                              }
+                            );
+                          }}
+                        />
                       </div>
                     </div>
                   );
@@ -1617,108 +1545,46 @@ export function WorkspaceGantt({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center justify-end border-r border-border/60 px-1">
-                      {interactive ? (
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step={1}
-                          aria-label={`Progress for ${task.title}`}
-                          className="h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-xs tabular-nums outline-none hover:border-border focus:border-sky-400"
-                          value={progress}
-                          disabled={savingId === task.id}
-                          onFocus={(e) => {
-                            // Snapshot pre-edit value so blur can still PATCH
-                            // after onChange already wrote the new % into the store.
-                            e.currentTarget.dataset.prevProgress =
-                              task.progress == null
-                                ? ""
-                                : String(task.progress);
-                          }}
-                          onChange={(e) => {
-                            const raw = Number(e.target.value);
-                            if (!Number.isFinite(raw)) return;
-                            const clamped = Math.min(
-                              100,
-                              Math.max(0, Math.round(raw))
-                            );
-                            // Instant bar fill; API save happens on blur.
-                            updateTask(
-                              task.id,
-                              { progress: clamped },
-                              { remote: false }
-                            );
-                          }}
-                          onBlur={(e) => {
-                            const raw = Number(e.target.value);
-                            if (!Number.isFinite(raw)) {
-                              return;
-                            }
-                            const prevRaw = e.currentTarget.dataset.prevProgress;
-                            const prev =
-                              prevRaw === "" || prevRaw == null
-                                ? null
-                                : Number(prevRaw);
-                            void persistProgress(
-                              task.id,
-                              raw,
-                              Number.isFinite(prev as number)
-                                ? (prev as number)
-                                : null
-                            );
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              (e.target as HTMLInputElement).blur();
-                            }
-                          }}
-                        />
-                      ) : (
-                        <span className="px-1 text-xs tabular-nums text-muted-foreground">
-                          {progress}%
-                        </span>
-                      )}
+                    <div className="flex items-center border-r border-border/60">
+                      <GanttProgressCell
+                        value={progress}
+                        disabled={!interactive || savingId === task.id}
+                        ariaLabel={`Progress for ${task.title}`}
+                        onCommit={(next) => {
+                          updateTask(
+                            task.id,
+                            { progress: next },
+                            { remote: false }
+                          );
+                          void persistProgress(
+                            task.id,
+                            next,
+                            task.progress
+                          );
+                        }}
+                      />
                     </div>
-                    <div className="flex items-center justify-end border-r border-border/60 px-1">
-                      {interactive ? (
-                        <input
-                          type="date"
-                          aria-label={`Start date for ${task.title}`}
-                          className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
-                          value={toDateInputValue(task.startDate)}
-                          disabled={savingId === task.id}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            if (!value) return;
-                            commitTaskDates(task, value, task.dueDate);
-                          }}
-                        />
-                      ) : (
-                        <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                          {formatShortDate(task.startDate)}
-                        </span>
-                      )}
+                    <div className="flex items-center border-r border-border/60">
+                      <GanttDateCell
+                        value={task.startDate}
+                        disabled={!interactive || savingId === task.id}
+                        ariaLabel={`Start date for ${task.title}`}
+                        emptyLabel="Start"
+                        onCommit={(value) =>
+                          commitTaskDates(task, value, task.dueDate)
+                        }
+                      />
                     </div>
-                    <div className="flex items-center justify-end px-1">
-                      {interactive ? (
-                        <input
-                          type="date"
-                          aria-label={`End date for ${task.title}`}
-                          className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
-                          value={toDateInputValue(task.dueDate)}
-                          disabled={savingId === task.id}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            if (!value) return;
-                            commitTaskDates(task, task.startDate, value);
-                          }}
-                        />
-                      ) : (
-                        <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
-                          {formatShortDate(task.dueDate)}
-                        </span>
-                      )}
+                    <div className="flex items-center">
+                      <GanttDateCell
+                        value={task.dueDate}
+                        disabled={!interactive || savingId === task.id}
+                        ariaLabel={`End date for ${task.title}`}
+                        emptyLabel="End"
+                        onCommit={(value) =>
+                          commitTaskDates(task, task.startDate, value)
+                        }
+                      />
                     </div>
                   </div>
                 );
