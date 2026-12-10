@@ -31,6 +31,7 @@ import {
   addDays,
   buildTicks,
   clampRange,
+  clampRangeToWindow,
   computeRange,
   dateToX,
   diffDays,
@@ -723,6 +724,18 @@ export function WorkspaceGantt({
     [apiMode, updateTask, workspaceId]
   );
 
+  const milestoneWindow = useCallback(
+    (milestoneId: string | null | undefined) => {
+      if (!milestoneId) return { start: null as string | null, end: null as string | null };
+      const m = milestones.find((x) => x.id === milestoneId);
+      return {
+        start: m?.startDate?.slice(0, 10) || null,
+        end: m?.dueDate?.slice(0, 10) || null,
+      };
+    },
+    [milestones]
+  );
+
   const commitTaskDates = useCallback(
     (task: Task, nextStart: string, nextDue: string) => {
       let start = nextStart || task.startDate || "";
@@ -734,14 +747,24 @@ export function WorkspaceGantt({
         toast.error("Start and end dates are required");
         return;
       }
-      const clamped = clampRange(start, due);
+      const ordered = clampRange(start, due);
+      const win = milestoneWindow(task.milestoneId);
+      const clamped = clampRangeToWindow(
+        ordered.start,
+        ordered.end,
+        win.start,
+        win.end
+      );
+      if (clamped.clamped) {
+        toast.message("Dates kept inside the milestone window");
+      }
       void persistDates(
         task.id,
         { startDate: clamped.start, dueDate: clamped.end },
         { startDate: task.startDate, dueDate: task.dueDate }
       );
     },
-    [persistDates]
+    [milestoneWindow, persistDates]
   );
 
   const commitMilestoneDates = useCallback(
@@ -797,7 +820,18 @@ export function WorkspaceGantt({
         toast.error("Sprint start and end dates are required");
         return;
       }
-      const clamped = clampRange(start, due);
+      const ordered = clampRange(start, due);
+      const sprint = sprints.find((s) => s.id === sprintId);
+      const win = milestoneWindow(sprint?.milestoneId);
+      const clamped = clampRangeToWindow(
+        ordered.start,
+        ordered.end,
+        win.start,
+        win.end
+      );
+      if (clamped.clamped) {
+        toast.message("Sprint dates kept inside the milestone window");
+      }
       setSavingId(sprintId);
       try {
         if (onUpdateSprintDates) {
@@ -820,7 +854,7 @@ export function WorkspaceGantt({
         setSavingId(null);
       }
     },
-    [apiMode, onUpdateSprintDates, workspaceId]
+    [apiMode, milestoneWindow, onUpdateSprintDates, sprints, workspaceId]
   );
 
   const applyDragDelta = useCallback(
@@ -854,13 +888,24 @@ export function WorkspaceGantt({
     dragRef.current = null;
     setDrag(null);
     if (!current?.armed) return;
-    const clamped = clampRange(current.liveStart, current.liveDue);
+    const ordered = clampRange(current.liveStart, current.liveDue);
+    const task = taskById.get(current.taskId);
+    const win = milestoneWindow(task?.milestoneId);
+    const clamped = clampRangeToWindow(
+      ordered.start,
+      ordered.end,
+      win.start,
+      win.end
+    );
+    if (clamped.clamped) {
+      toast.message("Dates kept inside the milestone window");
+    }
     await persistDates(
       current.taskId,
       { startDate: clamped.start, dueDate: clamped.end },
       { startDate: current.startDate, dueDate: current.dueDate }
     );
-  }, [persistDates]);
+  }, [milestoneWindow, persistDates, taskById]);
 
   useEffect(() => {
     if (!drag) return;

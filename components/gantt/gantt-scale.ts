@@ -159,3 +159,27 @@ export function clampRange(
   if (start === end) return { start, end: addDays(start, 1) };
   return { start, end };
 }
+
+/** Keep a date range inside an optional parent window (e.g. milestone). */
+export function clampRangeToWindow(
+  start: string,
+  end: string,
+  windowStart?: string | null,
+  windowEnd?: string | null
+): { start: string; end: string; clamped: boolean } {
+  const lo = windowStart?.slice(0, 10) || null;
+  const hi = windowEnd?.slice(0, 10) || null;
+  let s = start.slice(0, 10);
+  let e = end.slice(0, 10);
+  const before = { start: s, end: e };
+  if (lo && s < lo) s = lo;
+  if (hi && s > hi) s = hi;
+  if (lo && e < lo) e = lo;
+  if (hi && e > hi) e = hi;
+  if (e < s) e = s;
+  const next = clampRange(s, e);
+  return {
+    ...next,
+    clamped: next.start !== before.start || next.end !== before.end,
+  };
+}

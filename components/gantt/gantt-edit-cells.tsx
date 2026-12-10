@@ -170,7 +170,7 @@ export function GanttDateCell({
   if (disabled) {
     return (
       <span className="px-1.5 text-[11px] tabular-nums text-muted-foreground">
-        {hasValue ? formatShortDate(String(value)) : "—"}
+        {hasValue ? formatShortDate(String(value)) : "â€”"}
       </span>
     );
   }
