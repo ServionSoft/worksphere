@@ -2761,6 +2761,28 @@ export function getApiClientManagedDocument(
   );
 }
 
+export type DeveloperManagedDocumentSummary = {
+  id: string;
+  title: string;
+  typeCode: string;
+  status: string;
+  projectId: string;
+  projectName: string;
+  visibility: string;
+  versionId: string;
+  versionNumber: number;
+  versionStatus: string;
+  updatedAt: string;
+  pdfDocumentId: string | null;
+};
+
+export function listApiDeveloperManagedDocuments(workspaceId: string) {
+  return apiFetch<DeveloperManagedDocumentSummary[]>(
+    `/api/workspaces/${workspaceId}/developer/managed-documents`,
+    { workspaceId }
+  );
+}
+
 export function createApiComment(
   workspaceId: string,
   comment: Omit<ProjectComment, "id" | "createdAt">

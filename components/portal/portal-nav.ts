@@ -72,6 +72,7 @@ export const developerNavGroups: SidebarNavGroup[] = [
         icon: Briefcase,
       },
       { title: "Submissions", href: "/developer/submissions", icon: Upload },
+      { title: "Documents", href: "/developer/documents", icon: FileText },
     ],
   },
   {
