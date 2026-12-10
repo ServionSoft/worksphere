@@ -516,16 +516,19 @@ export function WorkspaceGantt({
 
   const displayTask = useCallback(
     (task: Task): Task => {
-      if (drag?.taskId === task.id) {
+      // Always prefer the latest store copy so Progress/date cell edits
+      // immediately refresh the right-hand bars (row embeds can go stale).
+      const live = taskById.get(task.id) ?? task;
+      if (drag?.taskId === live.id) {
         return {
-          ...task,
+          ...live,
           startDate: drag.liveStart,
           dueDate: drag.liveDue,
         };
       }
-      return task;
+      return live;
     },
-    [drag]
+    [drag, taskById]
   );
 
   const { rangeStart, rangeEnd, chartWidth } = useMemo(() => {
@@ -679,7 +682,11 @@ export function WorkspaceGantt({
   const persistProgress = useCallback(
     async (taskId: string, next: number, prev: number | null | undefined) => {
       const clamped = Math.min(100, Math.max(0, Math.round(next)));
-      if (prev != null && clamped === prev) return;
+      const prevClamped =
+        prev != null && Number.isFinite(prev)
+          ? Math.min(100, Math.max(0, Math.round(prev)))
+          : null;
+      if (prevClamped != null && clamped === prevClamped) return;
       setSavingId(taskId);
       updateTask(taskId, { progress: clamped }, { remote: false });
       try {
@@ -1357,16 +1364,47 @@ export function WorkspaceGantt({
                           step={1}
                           aria-label={`Progress for ${task.title}`}
                           className="h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-xs tabular-nums outline-none hover:border-border focus:border-sky-400"
-                          defaultValue={progress}
-                          key={`${task.id}-progress-${progress}`}
+                          value={progress}
                           disabled={savingId === task.id}
+                          onFocus={(e) => {
+                            // Snapshot pre-edit value so blur can still PATCH
+                            // after onChange already wrote the new % into the store.
+                            e.currentTarget.dataset.prevProgress =
+                              task.progress == null
+                                ? ""
+                                : String(task.progress);
+                          }}
+                          onChange={(e) => {
+                            const raw = Number(e.target.value);
+                            if (!Number.isFinite(raw)) return;
+                            const clamped = Math.min(
+                              100,
+                              Math.max(0, Math.round(raw))
+                            );
+                            // Instant bar fill; API save happens on blur.
+                            updateTask(
+                              task.id,
+                              { progress: clamped },
+                              { remote: false }
+                            );
+                          }}
                           onBlur={(e) => {
                             const raw = Number(e.target.value);
                             if (!Number.isFinite(raw)) {
-                              e.target.value = String(progress);
                               return;
                             }
-                            void persistProgress(task.id, raw, task.progress);
+                            const prevRaw = e.currentTarget.dataset.prevProgress;
+                            const prev =
+                              prevRaw === "" || prevRaw == null
+                                ? null
+                                : Number(prevRaw);
+                            void persistProgress(
+                              task.id,
+                              raw,
+                              Number.isFinite(prev as number)
+                                ? (prev as number)
+                                : null
+                            );
                           }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
@@ -1683,12 +1721,20 @@ export function WorkspaceGantt({
               }
 
               const task = displayTask(row.task);
-              const { left, width } = barGeometry(task.startDate, task.dueDate);
-              const canDrag = interactive && !savingId;
+              const hasSchedule = Boolean(task.startDate && task.dueDate);
+              const { left, width } = hasSchedule
+                ? barGeometry(task.startDate, task.dueDate)
+                : {
+                    // No dates: still show a progress track so % edits are visible.
+                    left: 8,
+                    width: Math.max(pxPerDay * 5, 96),
+                  };
+              const canDrag = interactive && !savingId && hasSchedule;
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
               const progress = taskProgressPercent(task);
               const outsideSprint =
+                hasSchedule &&
                 row.sprintId &&
                 (() => {
                   const sp = sprintById.get(row.sprintId);
@@ -1716,21 +1762,24 @@ export function WorkspaceGantt({
                         ? "z-10 ring-2 ring-sky-400/50"
                         : "",
                       linked && "ring-2 ring-sky-500/40",
-                      outsideSprint && "ring-1 ring-amber-400"
+                      outsideSprint && "ring-1 ring-amber-400",
+                      !hasSchedule && "border border-dashed border-slate-300"
                     )}
                     style={{ left, width, height: BAR_H }}
-                    title={`${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
-                      outsideSprint ? " · outside sprint dates" : ""
-                    }`}
+                    title={
+                      hasSchedule
+                        ? `${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
+                            outsideSprint ? " · outside sprint dates" : ""
+                          }`
+                        : `${task.title} · ${progress}% complete · set Start/End to place on the calendar`
+                    }
                     onPointerDown={
-                      canDrag
-                        ? (e) => startDrag(e, row.task, "move")
-                        : undefined
+                      canDrag ? (e) => startDrag(e, task, "move") : undefined
                     }
                   >
                     <div
                       className={cn(
-                        "absolute inset-y-0 left-0",
+                        "absolute inset-y-0 left-0 transition-[width] duration-150",
                         statusColors[task.status]
                       )}
                       style={{ width: `${progress}%` }}
@@ -1739,7 +1788,7 @@ export function WorkspaceGantt({
                       <span
                         className="absolute inset-y-0 left-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
                         onPointerDown={(e) =>
-                          startDrag(e, row.task, "resize-start")
+                          startDrag(e, task, "resize-start")
                         }
                       />
                     ) : null}
@@ -1749,13 +1798,17 @@ export function WorkspaceGantt({
                         progress >= 55 ? "text-white" : "text-slate-700"
                       )}
                     >
-                      {task.assigneeName?.split(" ")[0] || task.title}
+                      {progress}%
+                      {task.assigneeName
+                        ? ` · ${task.assigneeName.split(" ")[0]}`
+                        : ""}
+                      {!hasSchedule ? " · no dates" : ""}
                     </span>
                     {canDrag ? (
                       <span
                         className="absolute inset-y-0 right-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
                         onPointerDown={(e) =>
-                          startDrag(e, row.task, "resize-end")
+                          startDrag(e, task, "resize-end")
                         }
                       />
                     ) : null}
