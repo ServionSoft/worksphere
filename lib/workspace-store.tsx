@@ -1515,38 +1515,77 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const cascadeMilestoneComplete = useCallback((milestoneId: string) => {
+    setMilestones((prev) =>
+      prev.map((m) =>
+        m.id === milestoneId
+          ? {
+              ...m,
+              progress: 100,
+              status:
+                m.status === "missed" ? m.status : ("completed" as MilestoneStatus),
+            }
+          : m
+      )
+    );
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.milestoneId === milestoneId
+          ? { ...t, progress: 100, status: "done" as Task["status"] }
+          : t
+      )
+    );
+  }, []);
+
   const updateMilestone = useCallback(
     (id: string, patch: Partial<Milestone>) => {
-      setMilestones((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
-      );
+      const complete =
+        patch.progress != null && Number(patch.progress) >= 100
+          ? true
+          : patch.status === "completed";
+      if (complete) {
+        cascadeMilestoneComplete(id);
+        patch = {
+          ...patch,
+          progress: 100,
+          status:
+            patch.status === "missed"
+              ? patch.status
+              : ("completed" as MilestoneStatus),
+        };
+      } else {
+        setMilestones((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+        );
+      }
       runApi(
         () => patchApiMilestone(workspaceIdRef.current, id, patch),
         "Update milestone"
       );
     },
-    []
+    [cascadeMilestoneComplete]
   );
 
   const updateMilestoneStatus = useCallback(
     (milestoneId: string, status: MilestoneStatus) => {
-      setMilestones((prev) =>
-        prev.map((m) => {
-          if (m.id !== milestoneId) return m;
-          pushActivity(setActivity, {
-            type: "project_update",
-            title: "Milestone updated",
-            description: `${m.title} → ${status}`,
-            actorName: currentUser.name,
-            projectId: m.projectId,
-          });
-          return {
-            ...m,
-            status,
-            progress: status === "completed" ? 100 : m.progress,
-          };
-        })
-      );
+      if (status === "completed") {
+        cascadeMilestoneComplete(milestoneId);
+      } else {
+        setMilestones((prev) =>
+          prev.map((m) => {
+            if (m.id !== milestoneId) return m;
+            return { ...m, status };
+          })
+        );
+      }
+      pushActivity(setActivity, {
+        type: "project_update",
+        title: "Milestone updated",
+        description: `Milestone → ${status}`,
+        actorName: currentUser.name,
+        projectId:
+          milestones.find((m) => m.id === milestoneId)?.projectId ?? "",
+      });
       runApi(
         () =>
           patchApiMilestoneStatus(
@@ -1557,7 +1596,7 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
         "Update milestone status"
       );
     },
-    []
+    [cascadeMilestoneComplete, milestones]
   );
 
   const deleteMilestone = useCallback((id: string) => {

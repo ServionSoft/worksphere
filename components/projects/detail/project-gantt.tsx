@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { WorkspaceGantt } from "@/components/gantt/workspace-gantt";
@@ -143,6 +143,17 @@ export function ProjectGantt({
       cancelled = true;
     };
   }, [workspace?.id, project.id]);
+
+  const milestoneProgressRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    let becameComplete = false;
+    for (const m of projectMilestones) {
+      const prev = milestoneProgressRef.current[m.id] ?? 0;
+      if (m.progress >= 100 && prev < 100) becameComplete = true;
+      milestoneProgressRef.current[m.id] = m.progress;
+    }
+    if (becameComplete) void reloadSprints();
+  }, [projectMilestones, reloadSprints]);
 
   async function refreshWorkspace() {
     try {
