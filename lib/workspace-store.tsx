@@ -199,16 +199,20 @@ const TASK_STATUS_PROGRESS: Record<TaskStatus, number> = {
   done: 100,
 };
 
+function taskProgressForRollup(task: Task): number {
+  if (typeof task.progress === "number" && Number.isFinite(task.progress)) {
+    return Math.min(100, Math.max(0, Math.round(task.progress)));
+  }
+  return TASK_STATUS_PROGRESS[task.status] ?? 0;
+}
+
 /** Milestone progress from parent tasks linked to that milestone. */
 function milestoneProgressFromTasks(milestoneId: string, taskList: Task[]) {
   const linked = taskList.filter(
     (t) => t.milestoneId === milestoneId && !t.parentId
   );
   if (linked.length === 0) return null;
-  const sum = linked.reduce(
-    (acc, t) => acc + (TASK_STATUS_PROGRESS[t.status] ?? 0),
-    0
-  );
+  const sum = linked.reduce((acc, t) => acc + taskProgressForRollup(t), 0);
   return Math.round(sum / linked.length);
 }
 
@@ -1449,16 +1453,32 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       patch: Partial<Task>,
       options?: { remote?: boolean }
     ) => {
-      setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t))
-      );
+      setTasks((prev) => {
+        const next = prev.map((t) =>
+          t.id === taskId ? { ...t, ...patch } : t
+        );
+        if (
+          patch.progress !== undefined ||
+          patch.status !== undefined
+        ) {
+          const task = next.find((t) => t.id === taskId);
+          if (task?.milestoneId) {
+            syncMilestoneAfterTasks(
+              next,
+              task.milestoneId,
+              task.projectId
+            );
+          }
+        }
+        return next;
+      });
       if (options?.remote === false) return;
       runApi(
         () => patchApiTask(workspaceIdRef.current, taskId, patch),
         "Update task"
       );
     },
-    []
+    [syncMilestoneAfterTasks]
   );
 
   const addTask = useCallback((task: Task) => {
@@ -1515,27 +1535,46 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const cascadeMilestoneComplete = useCallback((milestoneId: string) => {
-    setMilestones((prev) =>
-      prev.map((m) =>
-        m.id === milestoneId
-          ? {
-              ...m,
-              progress: 100,
-              status:
-                m.status === "missed" ? m.status : ("completed" as MilestoneStatus),
-            }
-          : m
-      )
-    );
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.milestoneId === milestoneId
-          ? { ...t, progress: 100, status: "done" as Task["status"] }
-          : t
-      )
-    );
-  }, []);
+  const syncProjectProgress = useCallback(
+    (projectId: string, milestoneList: Milestone[]) => {
+      const next = projectProgressFromMilestones(projectId, milestoneList);
+      if (next == null) return;
+      setProjects((ps) =>
+        ps.map((p) => (p.id === projectId ? { ...p, progress: next } : p))
+      );
+    },
+    []
+  );
+
+  const cascadeMilestoneComplete = useCallback(
+    (milestoneId: string) => {
+      let projectId: string | undefined;
+      setMilestones((prev) => {
+        const next = prev.map((m) => {
+          if (m.id !== milestoneId) return m;
+          projectId = m.projectId;
+          return {
+            ...m,
+            progress: 100,
+            status:
+              m.status === "missed"
+                ? m.status
+                : ("completed" as MilestoneStatus),
+          };
+        });
+        if (projectId) syncProjectProgress(projectId, next);
+        return next;
+      });
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.milestoneId === milestoneId
+            ? { ...t, progress: 100, status: "done" as Task["status"] }
+            : t
+        )
+      );
+    },
+    [syncProjectProgress]
+  );
 
   const updateMilestone = useCallback(
     (id: string, patch: Partial<Milestone>) => {
@@ -1554,16 +1593,21 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
               : ("completed" as MilestoneStatus),
         };
       } else {
-        setMilestones((prev) =>
-          prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
-        );
+        setMilestones((prev) => {
+          const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
+          if (patch.progress !== undefined) {
+            const row = next.find((m) => m.id === id);
+            if (row) syncProjectProgress(row.projectId, next);
+          }
+          return next;
+        });
       }
       runApi(
         () => patchApiMilestone(workspaceIdRef.current, id, patch),
         "Update milestone"
       );
     },
-    [cascadeMilestoneComplete]
+    [cascadeMilestoneComplete, syncProjectProgress]
   );
 
   const updateMilestoneStatus = useCallback(
