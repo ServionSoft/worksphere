@@ -220,6 +220,9 @@ export function WorkspaceGantt({
   const [activeSprintId, setActiveSprintId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [milestoneProgressDraft, setMilestoneProgressDraft] = useState<
+    Record<string, number>
+  >({});
   const dragRef = useRef<DragState | null>(null);
 
   const pxPerDay = PX_PER_DAY[zoom];
@@ -766,6 +769,20 @@ export function WorkspaceGantt({
     [updateMilestone]
   );
 
+  const persistMilestoneProgress = useCallback(
+    (milestoneId: string, next: number, prev: number) => {
+      const clamped = Math.min(100, Math.max(0, Math.round(next)));
+      setMilestoneProgressDraft((d) => {
+        if (!(milestoneId in d)) return d;
+        const { [milestoneId]: _, ...rest } = d;
+        return rest;
+      });
+      if (clamped === Math.min(100, Math.max(0, Math.round(prev)))) return;
+      updateMilestone(milestoneId, { progress: clamped });
+    },
+    [updateMilestone]
+  );
+
   const commitSprintDates = useCallback(
     async (
       sprintId: string,
@@ -1137,8 +1154,62 @@ export function WorkspaceGantt({
                       <div className="flex items-center border-r border-border/60 px-2 text-[10px] text-muted-foreground">
                         —
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
-                        {Math.round(row.progress)}%
+                      <div className="flex items-center justify-end border-r border-border/60 px-1">
+                        {(() => {
+                          const milestoneProgress =
+                            milestoneProgressDraft[row.milestoneId] ??
+                            Math.round(row.progress);
+                          return interactive ? (
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step={1}
+                              aria-label={`Progress for milestone ${row.title}`}
+                              className="h-7 w-full rounded border border-transparent bg-transparent px-1 text-right text-xs tabular-nums outline-none hover:border-border focus:border-amber-400"
+                              value={milestoneProgress}
+                              disabled={savingId === row.milestoneId}
+                              onFocus={(e) => {
+                                e.currentTarget.dataset.prevProgress = String(
+                                  Math.round(row.progress)
+                                );
+                              }}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                if (!Number.isFinite(raw)) return;
+                                const clamped = Math.min(
+                                  100,
+                                  Math.max(0, Math.round(raw))
+                                );
+                                setMilestoneProgressDraft((d) => ({
+                                  ...d,
+                                  [row.milestoneId]: clamped,
+                                }));
+                              }}
+                              onBlur={(e) => {
+                                const raw = Number(e.target.value);
+                                if (!Number.isFinite(raw)) return;
+                                const prevRaw =
+                                  e.currentTarget.dataset.prevProgress;
+                                const prev = Number(prevRaw);
+                                persistMilestoneProgress(
+                                  row.milestoneId,
+                                  raw,
+                                  Number.isFinite(prev) ? prev : row.progress
+                                );
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  (e.target as HTMLInputElement).blur();
+                                }
+                              }}
+                            />
+                          ) : (
+                            <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                              {milestoneProgress}%
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center justify-end border-r border-border/60 px-1">
                         {interactive ? (
@@ -1875,7 +1946,13 @@ export function WorkspaceGantt({
               if (row.kind === "milestone") {
                 const start = row.startDate;
                 const end = row.endDate || row.dueDate;
-                const fill = Math.max(0, Math.min(100, row.progress));
+                const fill = Math.max(
+                  0,
+                  Math.min(
+                    100,
+                    milestoneProgressDraft[row.milestoneId] ?? row.progress
+                  )
+                );
                 return (
                   <div
                     key={row.key}

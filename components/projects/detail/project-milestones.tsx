@@ -904,26 +904,42 @@ export function ProjectMilestones({
                 />
               </div>
             </div>
-            <div>
-              <label className="text-xs font-medium">Status</label>
-              <Select
-                value={form.status}
-                onValueChange={(v) =>
-                  typeof v === "string" &&
-                  setForm((f) => ({ ...f, status: v as MilestoneStatus }))
-                }
-              >
-                <SelectTrigger className="mt-1 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statuses.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {milestoneLabels[s]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-medium">Status</label>
+                <Select
+                  value={form.status}
+                  onValueChange={(v) =>
+                    typeof v === "string" &&
+                    setForm((f) => ({ ...f, status: v as MilestoneStatus }))
+                  }
+                >
+                  <SelectTrigger className="mt-1 w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statuses.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {milestoneLabels[s]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label className="text-xs font-medium">Progress %</label>
+                <Input
+                  className="mt-1"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={form.progress}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, progress: e.target.value }))
+                  }
+                />
+              </div>
             </div>
             <div>
               <label className="text-xs font-medium">
