@@ -75,6 +75,7 @@ interface MilestoneFormState {
   title: string;
   description: string;
   publicDescription: string;
+  startDate: string;
   dueDate: string;
   status: MilestoneStatus;
   deliverables: string;
@@ -90,6 +91,7 @@ const emptyForm: MilestoneFormState = {
   title: "",
   description: "",
   publicDescription: "",
+  startDate: DEMO_NOW_ISO.slice(0, 10),
   dueDate: DEMO_NOW_ISO.slice(0, 10),
   status: "upcoming",
   deliverables: "",
@@ -169,6 +171,10 @@ export function ProjectMilestones({
       title: m.title,
       description: m.description,
       publicDescription: m.publicDescription ?? "",
+      startDate:
+        m.startDate?.slice(0, 10) ||
+        m.dueDate?.slice(0, 10) ||
+        DEMO_NOW_ISO.slice(0, 10),
       dueDate: m.dueDate?.slice(0, 10) || DEMO_NOW_ISO.slice(0, 10),
       status: m.status,
       deliverables: m.deliverables.join("\n"),
@@ -195,6 +201,7 @@ export function ProjectMilestones({
       title: form.title.trim(),
       description: form.description,
       publicDescription: form.publicDescription,
+      startDate: form.startDate || null,
       dueDate: form.dueDate,
       status: form.status,
       deliverables: form.deliverables
@@ -861,9 +868,20 @@ export function ProjectMilestones({
                 </p>
               );
             })()}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="text-xs font-medium">Due date</label>
+                <label className="text-xs font-medium">Start date</label>
+                <Input
+                  className="mt-1"
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, startDate: e.target.value }))
+                  }
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium">Deadline</label>
                 <Input
                   className="mt-1"
                   type="date"

@@ -144,6 +144,7 @@ export function AddMilestoneDialog({
       projectId: project.id,
       title: form.title.trim(),
       description: form.description.trim(),
+      startDate: form.startDate || null,
       dueDate: form.dueDate || form.startDate || project.dueDate,
       status: "upcoming",
       deliverables: form.deliverables

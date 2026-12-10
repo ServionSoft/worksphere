@@ -16,6 +16,7 @@ import {
   generateApiSprints,
   getApiResourceBoard,
   listApiProjectSprints,
+  patchApiSprint,
   unassignApiTask,
   type Sprint,
 } from "@/lib/api/workspace-api";
@@ -236,6 +237,7 @@ export function ProjectGantt({
       const result = await generateApiSprints(workspace.id, project.id, {
         mode: "append",
         persist: true,
+        milestoneId,
       });
       await refreshWorkspace();
       await reloadSprints();
@@ -507,6 +509,21 @@ export function ProjectGantt({
         onAssignSprintTasks={interactive ? onAssignSprintTasks : undefined}
         onSuggestSprints={
           interactive ? (id) => void onSuggestSprints(id) : undefined
+        }
+        onUpdateSprintDates={
+          interactive
+            ? async (sprintId, patch) => {
+                if (!workspace?.id) return;
+                const remote = await patchApiSprint(
+                  workspace.id,
+                  sprintId,
+                  patch
+                );
+                setSprints((prev) =>
+                  prev.map((s) => (s.id === sprintId ? { ...s, ...remote } : s))
+                );
+              }
+            : undefined
         }
         onOpenTask={onOpenTask}
         onOpenMilestone={onOpenMilestone}

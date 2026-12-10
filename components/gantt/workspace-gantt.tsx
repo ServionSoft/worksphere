@@ -4,13 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { patchApiTask, type Sprint } from "@/lib/api/workspace-api";
+import {
+  patchApiSprint,
+  patchApiTask,
+  type Sprint,
+} from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { formatShortDate } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
-import { taskBarClass as statusColors } from "@/lib/status-colors";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/lib/workspace-store";
+
+/** Excel-style Gantt: remaining = purple, completed = muted gray. */
+const GANTT_BAR_REMAINING = "#7B4B9A";
+const GANTT_BAR_COMPLETE = "#A3A3A3";
+const GANTT_BAR_MILESTONE_REMAINING = "#5B6B8A";
+const GANTT_BAR_MILESTONE_COMPLETE = "#A3A3A3";
 
 export type GanttAssignee = { id: string; name: string };
 import {
@@ -149,6 +158,10 @@ export interface WorkspaceGanttProps {
     assignee: GanttAssignee | null
   ) => void | Promise<void>;
   onSuggestSprints?: (milestoneId: string) => void | Promise<void>;
+  onUpdateSprintDates?: (
+    sprintId: string,
+    patch: { startDate: string | null; endDate: string | null }
+  ) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void;
   onOpenMilestone?: (milestoneId: string) => void;
 }
@@ -184,10 +197,11 @@ export function WorkspaceGantt({
   onAssignTask,
   onAssignSprintTasks,
   onSuggestSprints,
+  onUpdateSprintDates,
   onOpenTask,
   onOpenMilestone,
 }: WorkspaceGanttProps) {
-  const { updateTask, workspaceId } = useWorkspaceStore();
+  const { updateTask, updateMilestone, workspaceId } = useWorkspaceStore();
   const canAssign = Boolean(interactive && onAssignTask);
   const canAssignSprint = Boolean(interactive && onAssignSprintTasks);
   const [zoom, setZoom] = useState<GanttZoom>("week");
@@ -454,8 +468,8 @@ export function WorkspaceGantt({
           dueDate: m.dueDate,
           status: m.status,
           progress: m.progress ?? 0,
-          startDate,
-          endDate,
+          startDate: m.startDate || startDate,
+          endDate: m.dueDate || endDate,
           hasChildren: hasGroups,
         });
 
@@ -542,6 +556,7 @@ export function WorkspaceGantt({
       if (t.dueDate) dates.push(t.dueDate);
     }
     for (const m of milestones) {
+      if (m.startDate) dates.push(m.startDate);
       if (m.dueDate) dates.push(m.dueDate);
     }
     for (const s of sprints) {
@@ -708,8 +723,11 @@ export function WorkspaceGantt({
 
   const commitTaskDates = useCallback(
     (task: Task, nextStart: string, nextDue: string) => {
-      const start = nextStart || task.startDate;
-      const due = nextDue || task.dueDate;
+      let start = nextStart || task.startDate || "";
+      let due = nextDue || task.dueDate || "";
+      // Allow setting one side first — mirror the other day so bars appear.
+      if (start && !due) due = start;
+      if (due && !start) start = due;
       if (!start || !due) {
         toast.error("Start and end dates are required");
         return;
@@ -722,6 +740,71 @@ export function WorkspaceGantt({
       );
     },
     [persistDates]
+  );
+
+  const commitMilestoneDates = useCallback(
+    (
+      milestoneId: string,
+      nextStart: string,
+      nextDue: string,
+      prev: { startDate: string | null; dueDate: string | null }
+    ) => {
+      let start = nextStart || prev.startDate || "";
+      let due = nextDue || prev.dueDate || "";
+      if (start && !due) due = start;
+      if (due && !start) start = due;
+      if (!start || !due) {
+        toast.error("Milestone start and deadline are required");
+        return;
+      }
+      const clamped = clampRange(start, due);
+      updateMilestone(milestoneId, {
+        startDate: clamped.start,
+        dueDate: clamped.end,
+      });
+    },
+    [updateMilestone]
+  );
+
+  const commitSprintDates = useCallback(
+    async (
+      sprintId: string,
+      nextStart: string,
+      nextDue: string,
+      prev: { startDate: string | null; endDate: string | null }
+    ) => {
+      let start = nextStart || prev.startDate || "";
+      let due = nextDue || prev.endDate || "";
+      if (start && !due) due = start;
+      if (due && !start) start = due;
+      if (!start || !due) {
+        toast.error("Sprint start and end dates are required");
+        return;
+      }
+      const clamped = clampRange(start, due);
+      setSavingId(sprintId);
+      try {
+        if (onUpdateSprintDates) {
+          await onUpdateSprintDates(sprintId, {
+            startDate: clamped.start,
+            endDate: clamped.end,
+          });
+        } else if (apiMode) {
+          if (!workspaceId) throw new Error("No workspace selected");
+          await patchApiSprint(workspaceId, sprintId, {
+            startDate: clamped.start,
+            endDate: clamped.end,
+          });
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Failed to save sprint dates";
+        toast.error("Could not update sprint dates", { description: message });
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [apiMode, onUpdateSprintDates, workspaceId]
   );
 
   const applyDragDelta = useCallback(
@@ -1057,13 +1140,67 @@ export function WorkspaceGantt({
                       <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs tabular-nums text-muted-foreground">
                         {Math.round(row.progress)}%
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
-                        {row.startDate ? formatShortDate(row.startDate) : "—"}
+                      <div className="flex items-center justify-end border-r border-border/60 px-1">
+                        {interactive ? (
+                          <input
+                            type="date"
+                            aria-label={`Start date for milestone ${row.title}`}
+                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-amber-400"
+                            value={toDateInputValue(row.startDate)}
+                            disabled={savingId === row.milestoneId}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (!value) return;
+                              commitMilestoneDates(
+                                row.milestoneId,
+                                value,
+                                row.endDate || row.dueDate || "",
+                                {
+                                  startDate: row.startDate,
+                                  dueDate: row.endDate || row.dueDate,
+                                }
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                            {row.startDate
+                              ? formatShortDate(row.startDate)
+                              : "—"}
+                          </span>
+                        )}
                       </div>
-                      <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
-                        {row.endDate || row.dueDate
-                          ? formatShortDate(row.endDate || row.dueDate)
-                          : "—"}
+                      <div className="flex items-center justify-end px-1">
+                        {interactive ? (
+                          <input
+                            type="date"
+                            aria-label={`Deadline for milestone ${row.title}`}
+                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-amber-400"
+                            value={toDateInputValue(
+                              row.endDate || row.dueDate
+                            )}
+                            disabled={savingId === row.milestoneId}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (!value) return;
+                              commitMilestoneDates(
+                                row.milestoneId,
+                                row.startDate || "",
+                                value,
+                                {
+                                  startDate: row.startDate,
+                                  dueDate: row.endDate || row.dueDate,
+                                }
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                            {row.endDate || row.dueDate
+                              ? formatShortDate(row.endDate || row.dueDate)
+                              : "—"}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1197,11 +1334,65 @@ export function WorkspaceGantt({
                       <div className="flex items-center justify-end border-r border-border/60 px-2 text-xs text-muted-foreground">
                         —
                       </div>
-                      <div className="flex items-center justify-end border-r border-border/60 px-2 text-[10px] tabular-nums text-muted-foreground">
-                        {row.startDate ? formatShortDate(row.startDate) : "—"}
+                      <div className="flex items-center justify-end border-r border-border/60 px-1">
+                        {interactive && row.sprintId ? (
+                          <input
+                            type="date"
+                            aria-label={`Start date for sprint ${row.title}`}
+                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
+                            value={toDateInputValue(row.startDate)}
+                            disabled={savingId === row.sprintId}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (!value || !row.sprintId) return;
+                              void commitSprintDates(
+                                row.sprintId,
+                                value,
+                                row.endDate || "",
+                                {
+                                  startDate: row.startDate,
+                                  endDate: row.endDate,
+                                }
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                            {row.startDate
+                              ? formatShortDate(row.startDate)
+                              : "—"}
+                          </span>
+                        )}
                       </div>
-                      <div className="flex items-center justify-end px-2 text-[10px] tabular-nums text-muted-foreground">
-                        {row.endDate ? formatShortDate(row.endDate) : "—"}
+                      <div className="flex items-center justify-end px-1">
+                        {interactive && row.sprintId ? (
+                          <input
+                            type="date"
+                            aria-label={`End date for sprint ${row.title}`}
+                            className="h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-0.5 text-[10px] tabular-nums outline-none hover:border-border focus:border-sky-400"
+                            value={toDateInputValue(row.endDate)}
+                            disabled={savingId === row.sprintId}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (!value || !row.sprintId) return;
+                              void commitSprintDates(
+                                row.sprintId,
+                                row.startDate || "",
+                                value,
+                                {
+                                  startDate: row.startDate,
+                                  endDate: row.endDate,
+                                }
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span className="px-1 text-[10px] tabular-nums text-muted-foreground">
+                            {row.endDate
+                              ? formatShortDate(row.endDate)
+                              : "—"}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1520,23 +1711,24 @@ export function WorkspaceGantt({
             className="relative"
             style={{ width: chartWidth, height: chartHeight }}
           >
-            {ticks
-              .filter((t) => t.major)
-              .map((tick) => (
-                <div
-                  key={`g-${tick.date}`}
-                  className="absolute top-0 bottom-0 border-l border-border/50"
-                  style={{ left: tick.x }}
-                />
-              ))}
+            {ticks.map((tick) => (
+              <div
+                key={`g-${tick.date}`}
+                className={cn(
+                  "absolute top-0 bottom-0 border-l",
+                  tick.major ? "border-border/60" : "border-border/25"
+                )}
+                style={{ left: tick.x }}
+              />
+            ))}
 
             {todayX != null ? (
               <div
-                className="pointer-events-none absolute top-0 bottom-0 z-[5] w-px bg-rose-500"
+                className="pointer-events-none absolute top-0 bottom-0 z-[5] w-px bg-slate-500/70"
                 style={{ left: todayX }}
                 title="Today"
               >
-                <span className="absolute top-1 left-1 rounded bg-rose-500 px-1 text-[9px] font-medium text-white">
+                <span className="absolute top-1 left-0.5 rounded-sm bg-slate-600 px-1 text-[9px] font-medium text-white">
                   Today
                 </span>
               </div>
@@ -1692,26 +1884,28 @@ export function WorkspaceGantt({
                   >
                     {start && end ? (
                       <div
-                        className="absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-amber-200 shadow-sm"
+                        className="absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px]"
                         style={{
                           ...barGeometry(start, end),
                           height: BAR_H,
+                          backgroundColor: GANTT_BAR_MILESTONE_REMAINING,
                         }}
                         title={`${row.title} · ${Math.round(fill)}%`}
                       >
                         <div
-                          className="absolute inset-y-0 left-0 bg-amber-500"
-                          style={{ width: `${fill}%` }}
+                          className="absolute inset-y-0 left-0 transition-[width] duration-150"
+                          style={{
+                            width: `${fill}%`,
+                            backgroundColor: GANTT_BAR_MILESTONE_COMPLETE,
+                          }}
                         />
-                        <span className="relative z-[1] truncate px-1.5 text-[10px] font-semibold text-amber-950">
-                          {row.title}
-                        </span>
                       </div>
                     ) : row.dueDate ? (
                       <div
-                        className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-amber-500 shadow-sm"
+                        className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45"
                         style={{
                           left: dateToX(row.dueDate, rangeStart, pxPerDay),
+                          backgroundColor: GANTT_BAR_MILESTONE_REMAINING,
                         }}
                         title={`${row.title} · ${formatShortDate(row.dueDate)}`}
                       />
@@ -1749,23 +1943,30 @@ export function WorkspaceGantt({
                   key={row.key}
                   className={cn(
                     "absolute inset-x-0 border-b border-border",
-                    linked && "bg-sky-500/5"
+                    linked && "bg-violet-500/[0.04]"
                   )}
                   style={{ top, height }}
                 >
                   <div
                     className={cn(
-                      "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-md bg-slate-200 shadow-sm",
+                      "absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px]",
                       canDrag ? "cursor-grab active:cursor-grabbing" : "",
                       savingId === task.id ? "opacity-70" : "",
                       drag?.taskId === task.id
-                        ? "z-10 ring-2 ring-sky-400/50"
+                        ? "z-10 outline outline-2 outline-offset-1 outline-violet-400/60"
                         : "",
-                      linked && "ring-2 ring-sky-500/40",
-                      outsideSprint && "ring-1 ring-amber-400",
-                      !hasSchedule && "border border-dashed border-slate-300"
+                      linked &&
+                        "outline outline-1 outline-offset-0 outline-violet-400/40",
+                      outsideSprint &&
+                        "outline outline-1 outline-offset-0 outline-amber-400/70",
+                      !hasSchedule && "opacity-80"
                     )}
-                    style={{ left, width, height: BAR_H }}
+                    style={{
+                      left,
+                      width,
+                      height: BAR_H,
+                      backgroundColor: GANTT_BAR_REMAINING,
+                    }}
                     title={
                       hasSchedule
                         ? `${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
@@ -1777,45 +1978,28 @@ export function WorkspaceGantt({
                       canDrag ? (e) => startDrag(e, task, "move") : undefined
                     }
                   >
+                    {/* Completed portion (Excel: muted gray over purple remaining) */}
                     <div
-                      className={cn(
-                        "absolute inset-y-0 left-0 transition-[width] duration-150",
-                        statusColors[task.status]
-                      )}
-                      style={{ width: `${progress}%` }}
+                      className="absolute inset-y-0 left-0 transition-[width] duration-150"
+                      style={{
+                        width: `${progress}%`,
+                        backgroundColor: GANTT_BAR_COMPLETE,
+                      }}
                     />
                     {canDrag ? (
                       <span
-                        className="absolute inset-y-0 left-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
+                        className="absolute inset-y-0 left-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/25"
                         onPointerDown={(e) =>
                           startDrag(e, task, "resize-start")
                         }
                       />
                     ) : null}
-                    <span
-                      className={cn(
-                        "relative z-[1] truncate px-1.5 text-[10px] font-medium leading-[22px]",
-                        progress >= 55 ? "text-white" : "text-slate-700"
-                      )}
-                    >
-                      {progress}%
-                      {task.assigneeName
-                        ? ` · ${task.assigneeName.split(" ")[0]}`
-                        : ""}
-                      {!hasSchedule ? " · no dates" : ""}
-                    </span>
                     {canDrag ? (
                       <span
-                        className="absolute inset-y-0 right-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/30"
+                        className="absolute inset-y-0 right-0 z-[2] w-1.5 cursor-ew-resize hover:bg-white/25"
                         onPointerDown={(e) =>
                           startDrag(e, task, "resize-end")
                         }
-                      />
-                    ) : null}
-                    {outsideSprint ? (
-                      <span
-                        className="pointer-events-none absolute -right-1 -top-1 z-[2] size-2 rounded-full bg-amber-400"
-                        title="Dates outside sprint"
                       />
                     ) : null}
                   </div>

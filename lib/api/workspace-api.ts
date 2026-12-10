@@ -644,7 +644,11 @@ export function moveApiTaskSprint(
 export function generateApiSprints(
   workspaceId: string,
   projectId: string,
-  opts?: { mode?: "append" | "replace_suggested"; persist?: boolean }
+  opts?: {
+    mode?: "append" | "replace_suggested";
+    persist?: boolean;
+    milestoneId?: string;
+  }
 ) {
   return apiFetch<{
     sprints: Sprint[];
@@ -659,6 +663,7 @@ export function generateApiSprints(
       projectId,
       mode: opts?.mode ?? "append",
       persist: opts?.persist ?? true,
+      milestoneId: opts?.milestoneId,
     }),
   });
 }

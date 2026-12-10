@@ -193,6 +193,9 @@ export interface Milestone {
   title: string;
   description: string;
   publicDescription?: string;
+  /** Schedule start (optional). */
+  startDate?: string | null;
+  /** Deadline / end date. */
   dueDate: string;
   status: MilestoneStatus;
   deliverables: string[];
