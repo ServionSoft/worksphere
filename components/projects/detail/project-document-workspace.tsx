@@ -19,7 +19,6 @@ import { ApiError } from "@/lib/api/client";
 import {
   createApiManagedDocument,
   generateApiManagedDocumentAi,
-  getApiManagedDocument,
   getApiManagedDocumentAiContext,
   getApiProjectDocumentWorkspace,
   rebuildApiProjectDocumentRegistry,
@@ -27,12 +26,12 @@ import {
   type AiDocumentGenerationMeta,
   type DocumentWorkspaceItem,
   type DocumentWorkspaceResponse,
-  type ManagedDocumentRow,
 } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { ProjectDocuments } from "@/components/projects/detail/project-documents";
 import { ManagedDocumentStudio } from "@/components/documents/managed-document-studio";
+import { cn } from "@/lib/utils";
 
 const AI_TYPES = [
   { value: "discovery_questionnaire", label: "Discovery Questionnaire" },
@@ -78,13 +77,8 @@ const LINKED_REDIRECTS: Record<
   },
 };
 
-const MANUAL_CREATE_TYPES = [...AI_TYPES] as const;
-
-type SectionDraft = {
-  body: string;
-  adminEdited: boolean;
-  source: "ai" | "admin" | "manual";
-};
+type WorkspaceView = "library" | "create" | "edit";
+type CreateMode = "ai" | "blank";
 
 function sourceBadge(kind: string) {
   switch (kind) {
@@ -105,35 +99,57 @@ function sourceBadge(kind: string) {
   }
 }
 
-function MetaPanel({
-  title,
-  items,
-  tone,
+function DocumentsStepHeader({
+  view,
+  onLibrary,
 }: {
-  title: string;
-  items: string[];
-  tone: "amber" | "slate" | "rose" | "sky";
+  view: WorkspaceView;
+  onLibrary: () => void;
 }) {
-  if (!items.length) return null;
-  const tones = {
-    amber:
-      "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-100",
-    slate:
-      "border-border bg-muted/40 text-foreground",
-    rose: "border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-100",
-    sky: "border-sky-200 bg-sky-50 text-sky-950 dark:border-sky-900/40 dark:bg-sky-950/30 dark:text-sky-100",
-  };
+  const steps: Array<{ id: WorkspaceView; label: string }> = [
+    { id: "library", label: "Library" },
+    { id: "create", label: "Create" },
+    { id: "edit", label: "Edit & send" },
+  ];
   return (
-    <div className={`rounded-lg border px-3 py-2 text-sm ${tones[tone]}`}>
-      <p className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-80">
-        {title}
-      </p>
-      <ul className="list-disc space-y-0.5 pl-4">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
+    <nav
+      aria-label="Document steps"
+      className="flex flex-wrap items-center gap-1 text-sm"
+    >
+      {steps.map((step, index) => {
+        const active = view === step.id;
+        const reached =
+          view === "edit" ||
+          (view === "create" && step.id !== "edit") ||
+          step.id === "library";
+        return (
+          <div key={step.id} className="flex items-center gap-1">
+            {index > 0 ? (
+              <span className="px-1 text-muted-foreground" aria-hidden>
+                /
+              </span>
+            ) : null}
+            <button
+              type="button"
+              disabled={step.id === "edit" || (step.id === "create" && view === "library")}
+              onClick={() => {
+                if (step.id === "library") onLibrary();
+              }}
+              className={cn(
+                "rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                active
+                  ? "bg-foreground text-background"
+                  : reached
+                    ? "text-foreground hover:bg-muted"
+                    : "text-muted-foreground"
+              )}
+            >
+              {index + 1}. {step.label}
+            </button>
+          </div>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -145,18 +161,16 @@ export function ProjectDocumentWorkspace({
   projectId,
 }: ProjectDocumentWorkspaceProps) {
   const { workspace } = useWorkspaceStore();
+  const [view, setView] = useState<WorkspaceView>("library");
+  const [createMode, setCreateMode] = useState<CreateMode>("ai");
   const [data, setData] = useState<DocumentWorkspaceResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [typeCode, setTypeCode] = useState<string>("brd");
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
-  const [activeDoc, setActiveDoc] = useState<ManagedDocumentRow | null>(null);
-  const [draftSections, setDraftSections] = useState<Record<string, SectionDraft>>(
-    {}
-  );
+  const [showAiContext, setShowAiContext] = useState(false);
 
-  const [aiOpen, setAiOpen] = useState(false);
   const [aiType, setAiType] = useState<string>("brd");
   const [aiTitle, setAiTitle] = useState("");
   const [aiInstructions, setAiInstructions] = useState("");
@@ -189,6 +203,25 @@ export function ProjectDocumentWorkspace({
     void reload();
   }, [reload]);
 
+  useEffect(() => {
+    if (view !== "create" || createMode !== "ai") return;
+    let cancelled = false;
+    setAiLoadingPreview(true);
+    void getApiManagedDocumentAiContext(workspace.id, projectId, aiType)
+      .then((preview) => {
+        if (!cancelled) setAiPreview(preview);
+      })
+      .catch(() => {
+        if (!cancelled) setAiPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAiLoadingPreview(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, createMode, workspace.id, projectId, aiType]);
+
   const missingRequired = useMemo(
     () =>
       (data?.recommendations ?? []).filter(
@@ -196,6 +229,24 @@ export function ProjectDocumentWorkspace({
       ),
     [data]
   );
+
+  function goLibrary() {
+    setView("library");
+    setActiveDocId(null);
+    void reload();
+  }
+
+  function goCreate() {
+    setView("create");
+    setCreateMode("ai");
+    setShowAiContext(false);
+  }
+
+  function goEdit(documentId: string, meta?: AiDocumentGenerationMeta | null) {
+    setActiveDocId(documentId);
+    if (meta) setAiMeta(meta);
+    setView("edit");
+  }
 
   async function rebuild() {
     try {
@@ -223,64 +274,14 @@ export function ProjectDocumentWorkspace({
         typeCode,
         title: title.trim(),
       });
-      toast.success("Managed document created");
+      toast.success("Document created");
       setTitle("");
       await reload();
-      await openManaged(doc.id);
+      goEdit(doc.id);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Create failed");
     } finally {
       setCreating(false);
-    }
-  }
-
-  function applyDocToEditor(
-    doc: ManagedDocumentRow,
-    meta?: AiDocumentGenerationMeta | null
-  ) {
-    setActiveDoc(doc);
-    const content = (doc.currentVersion?.contentJson ?? {}) as Record<
-      string,
-      {
-        body?: string;
-        adminEdited?: boolean;
-        source?: string;
-      }
-    >;
-    const adminSet = new Set(doc.currentVersion?.adminEditedSections ?? []);
-    const next: Record<string, SectionDraft> = {};
-    for (const [key, val] of Object.entries(content)) {
-      const adminEdited = Boolean(val?.adminEdited) || adminSet.has(key);
-      next[key] = {
-        body: typeof val?.body === "string" ? val.body : "",
-        adminEdited,
-        source: adminEdited
-          ? "admin"
-          : val?.source === "ai"
-            ? "ai"
-            : "manual",
-      };
-    }
-    setDraftSections(next);
-    if (meta) setAiMeta(meta);
-    else if (doc.currentVersion?.aiAssumptions?.length) {
-      setAiMeta({
-        usedContext: [],
-        missingInformation: [],
-        assumptions: doc.currentVersion.aiAssumptions,
-        contradictions: [],
-        warnings: [],
-      });
-    }
-  }
-
-  async function openManaged(id: string) {
-    setActiveDocId(id);
-    try {
-      const doc = await getApiManagedDocument(workspace.id, id);
-      applyDocToEditor(doc);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Open failed");
     }
   }
 
@@ -303,23 +304,22 @@ export function ProjectDocumentWorkspace({
     }
   }
 
-  async function runAiGenerate(opts?: { replaceAdminEdited?: boolean }) {
+  async function runAiGenerate() {
     setAiGenerating(true);
     try {
       const result = await generateApiManagedDocumentAi(workspace.id, projectId, {
         typeCode: aiType,
         title: aiTitle.trim() || undefined,
         additionalInstructions: aiInstructions.trim() || undefined,
-        documentId: activeDoc?.typeCode === aiType ? activeDoc.id : undefined,
-        replaceAdminEdited: opts?.replaceAdminEdited,
       });
       setAiMeta(result.generationMeta);
       setAiPreview(result.preview);
-      if (result.document) {
-        applyDocToEditor(result.document, result.generationMeta);
+      if (!result.document?.id) {
+        throw new Error("AI generation returned no document");
       }
-      toast.success("AI draft generated — review before send/approve");
+      toast.success("Draft ready — review, export PDF, then send");
       await reload();
+      goEdit(result.document.id, result.generationMeta);
     } catch (err) {
       toast.error(
         err instanceof ApiError ? err.message : "AI generation failed"
@@ -329,21 +329,9 @@ export function ProjectDocumentWorkspace({
     }
   }
 
-  async function confirmFullRegenerate() {
-    const hasAdminEdits = Object.values(draftSections).some((s) => s.adminEdited);
-    if (hasAdminEdits) {
-      const ok = window.confirm(
-        "Some sections were edited by an admin. Full regeneration will keep those sections unless you confirm replacement.\n\nClick OK to regenerate and REPLACE admin-edited sections, or Cancel to keep them."
-      );
-      await runAiGenerate({ replaceAdminEdited: ok });
-      return;
-    }
-    await runAiGenerate({ replaceAdminEdited: false });
-  }
-
   function openItem(item: DocumentWorkspaceItem) {
     if (item.sourceKind === "managed" && item.managedDocumentId) {
-      void openManaged(item.managedDocumentId);
+      goEdit(item.managedDocumentId);
       return;
     }
     window.location.href = item.href;
@@ -353,24 +341,222 @@ export function ProjectDocumentWorkspace({
     return <ProjectDocuments projectId={projectId} />;
   }
 
-  return (
-    <div className="space-y-4">
-      <SectionCard
-        title="Project documents"
-        description="Federated workspace: managed docs plus linked proposals, baselines, NDAs, change orders and files. Linked rows open their source of truth — they are not copied here."
-        action={
-          <div className="flex flex-wrap gap-1.5">
+  if (view === "edit" && activeDocId) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DocumentsStepHeader view={view} onLibrary={goLibrary} />
+          <Button size="sm" variant="outline" onClick={goLibrary}>
+            Back to library
+          </Button>
+        </div>
+        <ManagedDocumentStudio
+          workspaceId={workspace.id}
+          documentId={activeDocId}
+          generationMeta={aiMeta}
+          onClose={goLibrary}
+        />
+      </div>
+    );
+  }
+
+  if (view === "create") {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DocumentsStepHeader view={view} onLibrary={goLibrary} />
+          <Button size="sm" variant="ghost" onClick={goLibrary}>
+            Back to library
+          </Button>
+        </div>
+
+        <SectionCard
+          title="Create document"
+          description="Generate with AI or start from a blank template. Drafts stay internal until you send them."
+        >
+          <div className="mb-4 flex flex-wrap gap-1.5">
             <Button
               size="sm"
-              variant={aiOpen ? "secondary" : "default"}
+              variant={createMode === "ai" ? "default" : "outline"}
               onClick={() => {
-                setAiOpen((v) => !v);
+                setCreateMode("ai");
                 if (!aiPreview) void loadAiPreview();
               }}
             >
               Generate with AI
             </Button>
-            <Button size="sm" variant="outline" onClick={() => void rebuild()}>
+            <Button
+              size="sm"
+              variant={createMode === "blank" ? "default" : "outline"}
+              onClick={() => setCreateMode("blank")}
+            >
+              Blank document
+            </Button>
+          </div>
+
+          <p className="mb-3 text-xs text-muted-foreground">
+            Proposal, SOW, NDA, and Change Order use their own workflows:{" "}
+            {Object.entries(LINKED_REDIRECTS).map(([code, info], i) => (
+              <span key={code}>
+                {i > 0 ? " · " : null}
+                <Link
+                  href={info.href(projectId)}
+                  className="underline underline-offset-2"
+                  title={info.message}
+                >
+                  {info.label}
+                </Link>
+              </span>
+            ))}
+          </p>
+
+          {createMode === "ai" ? (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Select
+                  value={aiType}
+                  onValueChange={(v) => {
+                    if (!v) return;
+                    setAiType(v);
+                    void loadAiPreview(v);
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Document type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AI_TYPES.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>
+                        {t.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input
+                  placeholder="Optional title"
+                  value={aiTitle}
+                  onChange={(e) => setAiTitle(e.target.value)}
+                />
+              </div>
+
+              <Textarea
+                placeholder="Optional instructions for this draft"
+                value={aiInstructions}
+                rows={3}
+                onChange={(e) => setAiInstructions(e.target.value)}
+              />
+
+              <div>
+                <button
+                  type="button"
+                  className="text-xs font-medium text-muted-foreground underline-offset-2 hover:underline"
+                  onClick={() => {
+                    setShowAiContext((v) => !v);
+                    if (!aiPreview) void loadAiPreview();
+                  }}
+                >
+                  {showAiContext ? "Hide project context" : "Show project context"}
+                </button>
+                {showAiContext ? (
+                  <div className="mt-2 space-y-2 rounded-lg border border-border bg-muted/20 p-3 text-sm">
+                    {aiLoadingPreview ? (
+                      <p className="text-muted-foreground">Loading context…</p>
+                    ) : aiPreview ? (
+                      <>
+                        <p>
+                          Template:{" "}
+                          <span className="font-medium">
+                            {aiPreview.template.name ?? "System default"}
+                            {aiPreview.template.versionNumber
+                              ? ` (v${aiPreview.template.versionNumber})`
+                              : ""}
+                          </span>
+                        </p>
+                        <p className="text-muted-foreground">
+                          {aiPreview.summary.projectName}
+                          {aiPreview.summary.clientName
+                            ? ` · ${aiPreview.summary.clientName}`
+                            : ""}
+                        </p>
+                        {aiPreview.missingInformation.length > 0 ? (
+                          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-100">
+                            <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
+                              Missing from project
+                            </p>
+                            <ul className="list-disc space-y-0.5 pl-4 text-sm">
+                              {aiPreview.missingInformation.map((item) => (
+                                <li key={item}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={aiGenerating}
+                          onClick={() => void loadAiPreview()}
+                        >
+                          Refresh context
+                        </Button>
+                      </>
+                    ) : (
+                      <p className="text-muted-foreground">No context loaded.</p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              <Button
+                disabled={aiGenerating || aiLoadingPreview}
+                onClick={() => void runAiGenerate()}
+              >
+                {aiGenerating ? "Generating…" : "Generate draft"}
+              </Button>
+            </div>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+              <Select value={typeCode} onValueChange={(v) => v && setTypeCode(v)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {AI_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="Document title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Button disabled={creating} onClick={() => void createManaged()}>
+                {creating ? "Creating…" : "Create"}
+              </Button>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <DocumentsStepHeader view={view} onLibrary={goLibrary} />
+      </div>
+
+      <SectionCard
+        title="Project documents"
+        description="Open a managed document to edit and send, or create a new one."
+        action={
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={goCreate}>
+              New document
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => void rebuild()}>
               Rebuild index
             </Button>
           </div>
@@ -382,164 +568,10 @@ export function ProjectDocumentWorkspace({
 
         {missingRequired.length > 0 ? (
           <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-100">
-            Missing required for complex projects:{" "}
+            Missing recommended docs:{" "}
             {missingRequired.map((r) => r.name).join(", ")}
           </div>
         ) : null}
-
-        {aiOpen ? (
-          <div className="mb-4 space-y-3 rounded-lg border border-border bg-muted/20 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">AI document generation</h3>
-              <p className="text-xs text-muted-foreground">
-                Draft only — never auto-sends, approves, or signs.
-              </p>
-            </div>
-
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Select
-                value={aiType}
-                onValueChange={(v) => {
-                  if (!v) return;
-                  setAiType(v);
-                  void loadAiPreview(v);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Document type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {AI_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                placeholder="Optional title"
-                value={aiTitle}
-                onChange={(e) => setAiTitle(e.target.value)}
-              />
-            </div>
-
-            <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-              Linked systems (open instead of AI managed generate):{" "}
-              {Object.entries(LINKED_REDIRECTS).map(([code, info]) => (
-                <Link
-                  key={code}
-                  href={info.href(projectId)}
-                  className="mr-2 underline"
-                  title={info.message}
-                >
-                  {info.label}
-                </Link>
-              ))}
-            </div>
-
-            <Textarea
-              placeholder="Optional additional instructions / context for this draft"
-              value={aiInstructions}
-              rows={3}
-              onChange={(e) => setAiInstructions(e.target.value)}
-            />
-
-            {aiLoadingPreview ? (
-              <p className="text-sm text-muted-foreground">
-                Loading project context…
-              </p>
-            ) : aiPreview ? (
-              <div className="space-y-2 text-sm">
-                <p>
-                  Template:{" "}
-                  <span className="font-medium">
-                    {aiPreview.template.name ?? "System default"}
-                    {aiPreview.template.versionNumber
-                      ? ` (v${aiPreview.template.versionNumber})`
-                      : ""}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  Context: {aiPreview.summary.projectName}
-                  {aiPreview.summary.clientName
-                    ? ` · ${aiPreview.summary.clientName}`
-                    : ""}
-                  {aiPreview.summary.industry
-                    ? ` · ${aiPreview.summary.industry}`
-                    : ""}{" "}
-                  · approved scope{" "}
-                  {aiPreview.summary.hasApprovedScope ? "yes" : "no"} · baseline{" "}
-                  {aiPreview.summary.hasApprovedBaseline ? "yes" : "no"} ·
-                  milestones {aiPreview.summary.approvedMilestoneCount} · change
-                  orders {aiPreview.summary.changeOrderCount}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Keys: {aiPreview.usedContextKeys.join(", ")}
-                </p>
-                <MetaPanel
-                  title="Missing information (from project)"
-                  items={aiPreview.missingInformation}
-                  tone="amber"
-                />
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={aiGenerating || aiLoadingPreview}
-                onClick={() => void runAiGenerate()}
-              >
-                {aiGenerating ? "Generating…" : "Generate draft"}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={aiGenerating}
-                onClick={() => void loadAiPreview()}
-              >
-                Refresh context
-              </Button>
-              {activeDoc?.typeCode === aiType ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={aiGenerating}
-                  onClick={() => void confirmFullRegenerate()}
-                >
-                  Regenerate full draft
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
-        <div className="mb-4 grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[1fr_1.4fr_auto]">
-          <Select value={typeCode} onValueChange={(v) => v && setTypeCode(v)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MANUAL_CREATE_TYPES.map((t) => (
-                <SelectItem key={t.value} value={t.value}>
-                  {t.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input
-            placeholder="Document title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-          <Button
-            size="sm"
-            disabled={creating}
-            onClick={() => void createManaged()}
-          >
-            Create managed
-          </Button>
-        </div>
 
         <div className="space-y-4">
           {(data?.grouped ?? []).map((group) => (
@@ -569,13 +601,10 @@ export function ProjectDocumentWorkspace({
                             {sourceBadge(item.sourceKind)}
                           </Badge>
                           <Badge variant="secondary">{item.status}</Badge>
-                          {item.versionLabel ? (
-                            <Badge variant="outline">{item.versionLabel}</Badge>
-                          ) : null}
-                          <Badge variant="outline">{item.visibility}</Badge>
                         </div>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {item.typeCode}
+                          {item.versionLabel ? ` · ${item.versionLabel}` : ""}
                         </p>
                       </div>
                       <div className="flex gap-1.5">
@@ -585,7 +614,7 @@ export function ProjectDocumentWorkspace({
                             variant="outline"
                             onClick={() => openItem(item)}
                           >
-                            Edit
+                            Open
                           </Button>
                         ) : (
                           <Button
@@ -606,20 +635,6 @@ export function ProjectDocumentWorkspace({
           ))}
         </div>
       </SectionCard>
-
-      {activeDocId ? (
-        <ManagedDocumentStudio
-          workspaceId={workspace.id}
-          documentId={activeDocId}
-          generationMeta={aiMeta}
-          onClose={() => {
-            setActiveDocId(null);
-            setActiveDoc(null);
-            setDraftSections({});
-            void reload();
-          }}
-        />
-      ) : null}
 
       <ProjectDocuments projectId={projectId} />
     </div>

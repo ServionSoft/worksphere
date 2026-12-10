@@ -502,6 +502,57 @@ export function ManagedDocumentStudio({
     status === "revised" ||
     status === "pending_client_review";
 
+  const nextHint = (() => {
+    if (dirty) return "Save your changes, then export a PDF before sending.";
+    if (!doc.currentVersion?.pdfDocumentId) {
+      return "Next: Export PDF, then continue the review / send steps.";
+    }
+    if (showSubmitInternal) {
+      return "Next: Submit for internal review (or Mark ready to send).";
+    }
+    if (showMarkReady && status === "internal_review") {
+      return "Next: Mark ready to send, then Send to Client.";
+    }
+    if (showSendClient) return "Next: Send to Client when the PDF looks right.";
+    if (status === "pending_client_review") {
+      return "Waiting on the client — you can resend after a new revision.";
+    }
+    if (status === "approved") return "Approved — revise to create a new draft if needed.";
+    return `Status: ${status}`;
+  })();
+
+  const primaryWorkflow = (() => {
+    if (showSendClient && status === "ready_to_send") {
+      return {
+        label: "Send to Client",
+        onClick: openSendDialog,
+        variant: "default" as const,
+      };
+    }
+    if (showMarkReady && status === "internal_review") {
+      return {
+        label: "Mark ready to send",
+        onClick: () => openNotesDialog("ready-to-send"),
+        variant: "default" as const,
+      };
+    }
+    if (showSubmitInternal) {
+      return {
+        label: "Submit for internal review",
+        onClick: () => openNotesDialog("internal-submit"),
+        variant: "default" as const,
+      };
+    }
+    if (showSendClient) {
+      return {
+        label: "Send to Client",
+        onClick: openSendDialog,
+        variant: "default" as const,
+      };
+    }
+    return null;
+  })();
+
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -518,10 +569,9 @@ export function ManagedDocumentStudio({
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {doc.referenceCode || doc.typeCode} · {doc.visibility} ·{" "}
-            {doc.currentVersion?.source || "manual"}
+            {doc.referenceCode || doc.typeCode}
             {!canEdit
-              ? " · Sent/approved versions are read-only — save creates a new draft via versioning rules"
+              ? " · Sent/approved versions are read-only — Revise creates a new draft"
               : null}
           </p>
         </div>
@@ -547,7 +597,7 @@ export function ManagedDocumentStudio({
               disabled={saving}
               onClick={() => void createRevisionDraft()}
             >
-              {saving ? "Creating…" : "Revise (new draft)"}
+              {saving ? "Creating…" : "Revise"}
             </Button>
           ) : canEdit ? (
             <Button
@@ -561,50 +611,56 @@ export function ManagedDocumentStudio({
           <Button
             size="sm"
             variant="outline"
-            disabled={previewingPdf || dirty || viewingOlder}
-            onClick={() => void exportPdf(false)}
-          >
-            {previewingPdf ? "Preparing…" : "Preview PDF"}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
             disabled={exporting || dirty || viewingOlder}
             onClick={() => void exportPdf(true)}
           >
             {exporting ? "Exporting…" : "Export PDF"}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!doc.currentVersion?.id}
-            onClick={() =>
-              void downloadVersionPdf(
-                viewingVersionId || doc.currentVersion!.id
-              )
-            }
-          >
-            Download PDF
-          </Button>
+          <details className="relative">
+            <summary className="cursor-pointer list-none rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted">
+              More
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex min-w-[10rem] flex-col gap-1 rounded-md border border-border bg-background p-1 shadow-md">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start"
+                disabled={previewingPdf || dirty || viewingOlder}
+                onClick={() => void exportPdf(false)}
+              >
+                {previewingPdf ? "Preparing…" : "Preview PDF"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="justify-start"
+                disabled={!doc.currentVersion?.id}
+                onClick={() =>
+                  void downloadVersionPdf(
+                    viewingVersionId || doc.currentVersion!.id
+                  )
+                }
+              >
+                Download PDF
+              </Button>
+            </div>
+          </details>
           <Button size="sm" variant="ghost" onClick={requestClose}>
-            Close
+            Back
           </Button>
         </div>
       </div>
 
-      {/* Workflow action bar */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-4 py-2">
-        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Review workflow
-        </span>
-        {showSubmitInternal ? (
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{nextHint}</p>
+        {primaryWorkflow ? (
           <Button
             size="sm"
-            variant="secondary"
+            variant={primaryWorkflow.variant}
             disabled={workflowBusy || dirty || viewingOlder}
-            onClick={() => openNotesDialog("internal-submit")}
+            onClick={primaryWorkflow.onClick}
           >
-            Submit for internal review
+            {primaryWorkflow.label}
           </Button>
         ) : null}
         {showInternalReviewActions ? (
@@ -617,32 +673,25 @@ export function ManagedDocumentStudio({
             Request internal changes
           </Button>
         ) : null}
-        {showMarkReady ? (
+        {showMarkReady && status !== "internal_review" ? (
           <Button
             size="sm"
-            variant="secondary"
+            variant="outline"
             disabled={workflowBusy || dirty || viewingOlder}
             onClick={() => openNotesDialog("ready-to-send")}
           >
             Mark ready to send
           </Button>
         ) : null}
-        {showSendClient ? (
+        {showSendClient && status !== "ready_to_send" ? (
           <Button
             size="sm"
+            variant="outline"
             disabled={workflowBusy || dirty || viewingOlder}
             onClick={openSendDialog}
           >
             Send to Client
           </Button>
-        ) : null}
-        {!showSubmitInternal &&
-        !showInternalReviewActions &&
-        !showMarkReady &&
-        !showSendClient ? (
-          <span className="text-xs text-muted-foreground">
-            No workflow actions for status “{status}”.
-          </span>
         ) : null}
       </div>
 
@@ -776,9 +825,13 @@ export function ManagedDocumentStudio({
           )}
         </main>
 
-        {/* Right meta */}
+        {/* Right meta — collapsed by default on small screens */}
         <aside className="border-t border-border bg-muted/20 px-3 py-3 lg:border-l lg:border-t-0">
-          <div className="space-y-4 text-sm">
+          <details className="group" open>
+            <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wide text-muted-foreground marker:content-none lg:cursor-default">
+              Details
+            </summary>
+          <div className="mt-3 space-y-4 text-sm">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Document
@@ -928,6 +981,7 @@ export function ManagedDocumentStudio({
               </ul>
             </div>
           </div>
+          </details>
         </aside>
       </div>
 
