@@ -3,7 +3,8 @@ export type GanttZoom = "day" | "week" | "month";
 export const PX_PER_DAY: Record<GanttZoom, number> = {
   day: 32,
   week: 14,
-  month: 5,
+  /** Wide enough that Sep 2026 … Nov 2026 labels stay readable. */
+  month: 8,
 };
 
 /** Parse YYYY-MM-DD as local midnight. */
@@ -83,6 +84,18 @@ export function computeRange(
   };
 }
 
+/** Expand a range to full calendar months (for Month zoom axis). */
+export function snapRangeToMonths(
+  start: string,
+  end: string
+): { start: string; end: string } {
+  const s = parseDay(dayKey(start) || start);
+  const e = parseDay(dayKey(end) || end);
+  const monthStart = new Date(s.getFullYear(), s.getMonth(), 1);
+  const monthEnd = new Date(e.getFullYear(), e.getMonth() + 1, 0);
+  return { start: toIsoDay(monthStart), end: toIsoDay(monthEnd) };
+}
+
 export function dateToX(
   date: string,
   rangeStart: string,
@@ -137,6 +150,18 @@ export interface GanttTick {
   major: boolean;
 }
 
+function monthYearLabel(d: Date): string {
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
+function monthDayYearLabel(d: Date): string {
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function buildTicks(
   rangeStart: string,
   rangeEnd: string,
@@ -146,6 +171,7 @@ export function buildTicks(
   const ticks: GanttTick[] = [];
   const start = parseDay(rangeStart);
   const end = parseDay(rangeEnd);
+  const spansYears = start.getFullYear() !== end.getFullYear();
 
   if (zoom === "day") {
     const cursor = new Date(start);
@@ -153,17 +179,21 @@ export function buildTicks(
       const iso = toIsoDay(cursor);
       const day = cursor.getDate();
       const isMonday = cursor.getDay() === 1;
+      const isMonthStart = day === 1;
       ticks.push({
         date: iso,
-        label:
-          day === 1 || isMonday
-            ? cursor.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              })
+        label: isMonthStart
+          ? monthYearLabel(cursor)
+          : isMonday
+            ? spansYears
+              ? monthDayYearLabel(cursor)
+              : cursor.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })
             : String(day),
         x: dateToX(iso, rangeStart, pxPerDay),
-        major: day === 1 || isMonday,
+        major: isMonthStart || isMonday,
       });
       cursor.setDate(cursor.getDate() + 1);
     }
@@ -175,31 +205,37 @@ export function buildTicks(
     const day = cursor.getDay();
     const toMon = day === 0 ? -6 : 1 - day;
     cursor.setDate(cursor.getDate() + toMon);
+    let lastMonth = -1;
+    let lastYear = -1;
     while (cursor <= end) {
       const iso = toIsoDay(cursor);
+      const monthChanged =
+        cursor.getMonth() !== lastMonth || cursor.getFullYear() !== lastYear;
       ticks.push({
         date: iso,
-        label: cursor.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        }),
+        label: monthChanged
+          ? monthYearLabel(cursor)
+          : cursor.toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            }),
         x: dateToX(iso, rangeStart, pxPerDay),
-        major: cursor.getDate() <= 7,
+        major: monthChanged || cursor.getDate() <= 7,
       });
+      lastMonth = cursor.getMonth();
+      lastYear = cursor.getFullYear();
       cursor.setDate(cursor.getDate() + 7);
     }
     return ticks;
   }
 
+  // Month zoom: one tick per calendar month in the project window (with year).
   const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
   while (cursor <= end) {
     const iso = toIsoDay(cursor);
     ticks.push({
       date: iso,
-      label: cursor.toLocaleDateString("en-US", {
-        month: "short",
-        year: "2-digit",
-      }),
+      label: monthYearLabel(cursor),
       x: dateToX(iso, rangeStart, pxPerDay),
       major: true,
     });

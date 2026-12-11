@@ -10,7 +10,7 @@ import {
   type Sprint,
 } from "@/lib/api/workspace-api";
 import { isApiDataSource } from "@/lib/data-source";
-import { formatShortDate } from "@/lib/format";
+import { formatDate, formatShortDate } from "@/lib/format";
 import type { Milestone, Project, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/lib/workspace-store";
@@ -39,6 +39,7 @@ import {
   diffDays,
   maxIso,
   minIso,
+  snapRangeToMonths,
   toIsoDay,
   visibleBarGeometry,
   type GanttZoom,
@@ -207,7 +208,10 @@ export function WorkspaceGantt({
   const { updateTask, updateMilestone, workspaceId } = useWorkspaceStore();
   const canAssign = Boolean(interactive && onAssignTask);
   const canAssignSprint = Boolean(interactive && onAssignSprintTasks);
-  const [zoom, setZoom] = useState<GanttZoom>("week");
+  // Month + year axis (Sep 2026 … Nov 2026) matches how PMs read a project window.
+  const [zoom, setZoom] = useState<GanttZoom>(
+    singleProject ? "month" : "week"
+  );
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => new Set()
   );
@@ -611,10 +615,15 @@ export function WorkspaceGantt({
       push(drag.liveStart);
       push(drag.liveDue);
     }
-    const range = computeRange(
+    const padded = computeRange(
       dates,
-      zoom === "day" ? 3 : zoom === "week" ? 7 : 14
+      zoom === "day" ? 3 : zoom === "week" ? 7 : 0
     );
+    // Month zoom: show full months covering project start → deadline (with year).
+    const range =
+      zoom === "month"
+        ? snapRangeToMonths(padded.start, padded.end)
+        : padded;
     const width = Math.max(
       640,
       (diffDays(range.start, range.end) + 1) * pxPerDay
@@ -1101,7 +1110,7 @@ export function WorkspaceGantt({
           </span>
         ) : null}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {formatShortDate(rangeStart)} – {formatShortDate(rangeEnd)}
+          {formatDate(rangeStart)} – {formatDate(rangeEnd)}
           {interactive ? " · drag bars" : ""}
         </span>
       </div>
