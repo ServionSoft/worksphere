@@ -156,16 +156,20 @@ export function GanttDateCell({
   ariaLabel,
   emptyLabel = "Set date",
   onCommit,
+  inputKey,
 }: {
   value: string | null | undefined;
   disabled?: boolean;
   ariaLabel: string;
   emptyLabel?: string;
   onCommit: (isoDate: string) => void;
+  /** Stable identity so React never reuses this input across rows. */
+  inputKey?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const hasValue = Boolean(value && String(value).slice(0, 10));
+  const current = toDateInputValue(value);
+  const hasValue = Boolean(current);
 
   if (disabled) {
     return (
@@ -203,16 +207,18 @@ export function GanttDateCell({
         <CalendarDays className="size-3 shrink-0 opacity-50" />
       </button>
       <input
+        key={inputKey || inputId}
         id={inputId}
         ref={inputRef}
         type="date"
+        name={inputKey || inputId}
         aria-hidden
         tabIndex={-1}
         className="pointer-events-none absolute h-0 w-0 opacity-0"
-        value={toDateInputValue(value)}
+        value={current}
         onChange={(e) => {
           const next = e.target.value;
-          if (!next) return;
+          if (!next || next === current) return;
           onCommit(next);
         }}
       />

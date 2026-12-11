@@ -1453,6 +1453,8 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
       patch: Partial<Task>,
       options?: { remote?: boolean }
     ) => {
+      // Only the matching task id — never apply schedule/progress to siblings.
+      if (!taskId) return;
       setTasks((prev) => {
         const next = prev.map((t) =>
           t.id === taskId ? { ...t, ...patch } : t

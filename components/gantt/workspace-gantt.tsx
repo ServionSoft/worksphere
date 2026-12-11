@@ -737,7 +737,11 @@ export function WorkspaceGantt({
   );
 
   const commitTaskDates = useCallback(
-    (task: Task, nextStart: string, nextDue: string) => {
+    (taskId: string, nextStart: string, nextDue: string) => {
+      // Always resolve the live task by id so a stale row closure cannot
+      // accidentally write another row's schedule — and never touch siblings.
+      const task = taskById.get(taskId);
+      if (!task?.id) return;
       let start = nextStart || task.startDate || "";
       let due = nextDue || task.dueDate || "";
       // Allow setting one side first — mirror the other day so bars appear.
@@ -764,7 +768,7 @@ export function WorkspaceGantt({
         { startDate: task.startDate, dueDate: task.dueDate }
       );
     },
-    [milestoneWindow, persistDates]
+    [milestoneWindow, persistDates, taskById]
   );
 
   const commitMilestoneDates = useCallback(
@@ -1222,6 +1226,7 @@ export function WorkspaceGantt({
                       </div>
                       <div className="flex items-center border-r border-border/60">
                         <GanttDateCell
+                          inputKey={`ms-${row.milestoneId}-start`}
                           value={row.startDate}
                           disabled={!interactive || savingId === row.milestoneId}
                           ariaLabel={`Start date for milestone ${row.title}`}
@@ -1241,6 +1246,7 @@ export function WorkspaceGantt({
                       </div>
                       <div className="flex items-center">
                         <GanttDateCell
+                          inputKey={`ms-${row.milestoneId}-end`}
                           value={row.endDate || row.dueDate}
                           disabled={!interactive || savingId === row.milestoneId}
                           ariaLabel={`Deadline for milestone ${row.title}`}
@@ -1392,6 +1398,7 @@ export function WorkspaceGantt({
                       </div>
                       <div className="flex items-center border-r border-border/60">
                         <GanttDateCell
+                          inputKey={`sp-${row.sprintId ?? row.key}-start`}
                           value={row.startDate}
                           disabled={
                             !interactive ||
@@ -1416,6 +1423,7 @@ export function WorkspaceGantt({
                       </div>
                       <div className="flex items-center">
                         <GanttDateCell
+                          inputKey={`sp-${row.sprintId ?? row.key}-end`}
                           value={row.endDate}
                           disabled={
                             !interactive ||
@@ -1611,23 +1619,25 @@ export function WorkspaceGantt({
                     </div>
                     <div className="flex items-center border-r border-border/60">
                       <GanttDateCell
+                        inputKey={`task-${task.id}-start`}
                         value={task.startDate}
                         disabled={!interactive || savingId === task.id}
                         ariaLabel={`Start date for ${task.title}`}
                         emptyLabel="Start"
                         onCommit={(value) =>
-                          commitTaskDates(task, value, task.dueDate)
+                          commitTaskDates(task.id, value, task.dueDate)
                         }
                       />
                     </div>
                     <div className="flex items-center">
                       <GanttDateCell
+                        inputKey={`task-${task.id}-end`}
                         value={task.dueDate}
                         disabled={!interactive || savingId === task.id}
                         ariaLabel={`End date for ${task.title}`}
                         emptyLabel="End"
                         onCommit={(value) =>
-                          commitTaskDates(task, task.startDate, value)
+                          commitTaskDates(task.id, task.startDate, value)
                         }
                       />
                     </div>
@@ -1904,19 +1914,31 @@ export function WorkspaceGantt({
 
               const task = displayTask(row.task);
               const hasSchedule = Boolean(task.startDate && task.dueDate);
-              const { left, width } = hasSchedule
-                ? barGeometry(task.startDate, task.dueDate)
-                : {
-                    // No dates: still show a progress track so % edits are visible.
-                    left: 8,
-                    width: Math.max(pxPerDay * 5, 96),
-                  };
-              const canDrag = interactive && !savingId && hasSchedule;
               const linked =
                 activeSprintId != null && row.sprintId === activeSprintId;
               const progress = taskProgressPercent(task);
+
+              // No Start/End → no calendar bar (don't show a fake purple stub).
+              if (!hasSchedule) {
+                return (
+                  <div
+                    key={row.key}
+                    className={cn(
+                      "absolute inset-x-0 border-b border-border",
+                      linked && "bg-violet-500/[0.04]"
+                    )}
+                    style={{ top, height }}
+                    title={`${task.title} · set Start/End to place on the calendar`}
+                  />
+                );
+              }
+
+              const { left, width } = barGeometry(
+                task.startDate,
+                task.dueDate
+              );
+              const canDrag = interactive && !savingId;
               const outsideSprint =
-                hasSchedule &&
                 row.sprintId &&
                 (() => {
                   const sp = sprintById.get(row.sprintId);
@@ -1946,8 +1968,7 @@ export function WorkspaceGantt({
                       linked &&
                         "outline outline-1 outline-offset-0 outline-violet-400/40",
                       outsideSprint &&
-                        "outline outline-1 outline-offset-0 outline-amber-400/70",
-                      !hasSchedule && "opacity-80"
+                        "outline outline-1 outline-offset-0 outline-amber-400/70"
                     )}
                     style={{
                       left,
@@ -1955,13 +1976,9 @@ export function WorkspaceGantt({
                       height: BAR_H,
                       backgroundColor: GANTT_BAR_REMAINING,
                     }}
-                    title={
-                      hasSchedule
-                        ? `${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
-                            outsideSprint ? " · outside sprint dates" : ""
-                          }`
-                        : `${task.title} · ${progress}% complete · set Start/End to place on the calendar`
-                    }
+                    title={`${task.title} · ${progress}% complete · ${formatShortDate(task.startDate)} → ${formatShortDate(task.dueDate)}${
+                      outsideSprint ? " · outside sprint dates" : ""
+                    }`}
                     onPointerDown={
                       canDrag ? (e) => startDrag(e, task, "move") : undefined
                     }
