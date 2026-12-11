@@ -261,13 +261,31 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               <ProjectStatusBadge status={project.status} />
               <PriorityBadge priority={project.priority} />
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {project.clientName} · PM {project.managerName} ·{" "}
-              {formatDate(project.startDate)} →{" "}
-              <span className="font-medium text-foreground">
-                {formatDate(project.dueDate)}
+            <div className="mt-1.5 flex flex-col gap-1 text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1">
+              <span>
+                {project.clientName}
+                {project.managerName ? ` · PM ${project.managerName}` : null}
               </span>
-            </p>
+              <span className="hidden h-3 w-px bg-border sm:inline-block" aria-hidden />
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/80">
+                    Start
+                  </span>{" "}
+                  <span className="font-medium text-foreground">
+                    {project.startDate ? formatDate(project.startDate) : "—"}
+                  </span>
+                </span>
+                <span>
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/80">
+                    Deadline
+                  </span>{" "}
+                  <span className="font-medium text-foreground">
+                    {project.dueDate ? formatDate(project.dueDate) : "—"}
+                  </span>
+                </span>
+              </span>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
