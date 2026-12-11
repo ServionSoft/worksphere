@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { CalendarDays, Minus, Plus } from "lucide-react";
 import {
   Popover,
@@ -157,19 +157,38 @@ export function GanttDateCell({
   emptyLabel = "Set date",
   onCommit,
   inputKey,
+  /** When set, popover edits Start + End together (better task UX). */
+  range,
 }: {
   value: string | null | undefined;
   disabled?: boolean;
   ariaLabel: string;
   emptyLabel?: string;
   onCommit: (isoDate: string) => void;
-  /** Stable identity so React never reuses this input across rows. */
   inputKey?: string;
+  range?: {
+    start: string | null | undefined;
+    end: string | null | undefined;
+    onCommitRange: (start: string, end: string) => void;
+  };
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
+  const [open, setOpen] = useState(false);
   const current = toDateInputValue(value);
   const hasValue = Boolean(current);
+  const [draft, setDraft] = useState(current);
+  const [draftStart, setDraftStart] = useState(
+    toDateInputValue(range?.start)
+  );
+  const [draftEnd, setDraftEnd] = useState(toDateInputValue(range?.end));
+
+  useEffect(() => {
+    if (!open) {
+      setDraft(current);
+      setDraftStart(toDateInputValue(range?.start));
+      setDraftEnd(toDateInputValue(range?.end));
+    }
+  }, [open, current, range?.start, range?.end]);
 
   if (disabled) {
     return (
@@ -179,49 +198,97 @@ export function GanttDateCell({
     );
   }
 
+  const canApplyRange = Boolean(draftStart && draftEnd);
+  const canApplySingle = Boolean(draft);
+
   return (
-    <div className="relative w-full px-0.5">
-      <button
-        type="button"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        disabled={disabled}
         aria-label={ariaLabel}
         aria-controls={inputId}
-        disabled={disabled}
         className={cn(
           "flex h-8 w-full items-center justify-between gap-1 rounded-md px-1.5 text-left outline-none transition-colors",
           "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-sky-400/50",
           hasValue ? "text-foreground" : "text-muted-foreground"
         )}
-        onClick={() => {
-          const el = inputRef.current;
-          if (!el) return;
-          try {
-            el.showPicker();
-          } catch {
-            el.click();
-          }
-        }}
       >
         <span className="truncate text-[11px] font-medium tabular-nums">
           {hasValue ? formatShortDate(String(value)) : emptyLabel}
         </span>
         <CalendarDays className="size-3 shrink-0 opacity-50" />
-      </button>
-      <input
-        key={inputKey || inputId}
-        id={inputId}
-        ref={inputRef}
-        type="date"
-        name={inputKey || inputId}
-        aria-hidden
-        tabIndex={-1}
-        className="pointer-events-none absolute h-0 w-0 opacity-0"
-        value={current}
-        onChange={(e) => {
-          const next = e.target.value;
-          if (!next || next === current) return;
-          onCommit(next);
-        }}
-      />
-    </div>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 gap-3 p-3" sideOffset={6}>
+        <PopoverHeader>
+          <PopoverTitle className="text-xs">
+            {range ? "Task dates" : ariaLabel}
+          </PopoverTitle>
+        </PopoverHeader>
+        {range ? (
+          <div className="grid gap-2">
+            <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+              Start
+              <input
+                id={`${inputId}-start`}
+                type="date"
+                value={draftStart}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setDraftStart(next);
+                  if (next && draftEnd && draftEnd < next) setDraftEnd(next);
+                }}
+                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
+              />
+            </label>
+            <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
+              End / Deadline
+              <input
+                id={`${inputId}-end`}
+                type="date"
+                value={draftEnd}
+                min={draftStart || undefined}
+                onChange={(e) => setDraftEnd(e.target.value)}
+                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!canApplyRange}
+              className="mt-1 h-8 w-full rounded-md bg-violet-600 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
+              onClick={() => {
+                if (!draftStart || !draftEnd) return;
+                range.onCommitRange(draftStart, draftEnd);
+                setOpen(false);
+              }}
+            >
+              Apply dates
+            </button>
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            <input
+              key={inputKey || inputId}
+              id={inputId}
+              type="date"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
+            />
+            <button
+              type="button"
+              disabled={!canApplySingle}
+              className="h-8 w-full rounded-md bg-violet-600 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
+              onClick={() => {
+                if (!draft) return;
+                onCommit(draft);
+                setOpen(false);
+              }}
+            >
+              Apply
+            </button>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

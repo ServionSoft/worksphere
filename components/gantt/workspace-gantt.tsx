@@ -17,9 +17,10 @@ import { useWorkspaceStore } from "@/lib/workspace-store";
 
 /** Excel-style Gantt: remaining = purple, completed = muted gray. */
 const GANTT_BAR_REMAINING = "#7B4B9A";
-const GANTT_BAR_COMPLETE = "#A3A3A3";
+/** Done fill — darker purple so 100% bars stay visible (not washed-out gray). */
+const GANTT_BAR_COMPLETE = "#4E2F66";
 const GANTT_BAR_MILESTONE_REMAINING = "#5B6B8A";
-const GANTT_BAR_MILESTONE_COMPLETE = "#A3A3A3";
+const GANTT_BAR_MILESTONE_COMPLETE = "#3D4A63";
 
 export type GanttAssignee = { id: string; name: string };
 import {
@@ -999,8 +1000,9 @@ export function WorkspaceGantt({
 
   function barGeometry(startDate: string, dueDate: string) {
     const left = dateToX(startDate, rangeStart, pxPerDay);
+    // Keep a readable minimum width at Month zoom (1-day bars were ~5px).
     const width = Math.max(
-      pxPerDay,
+      Math.max(pxPerDay, 12),
       (diffDays(startDate, dueDate) + 1) * pxPerDay
     );
     return { left, width };
@@ -1627,6 +1629,12 @@ export function WorkspaceGantt({
                         onCommit={(value) =>
                           commitTaskDates(task.id, value, task.dueDate)
                         }
+                        range={{
+                          start: task.startDate,
+                          end: task.dueDate,
+                          onCommitRange: (start, end) =>
+                            commitTaskDates(task.id, start, end),
+                        }}
                       />
                     </div>
                     <div className="flex items-center">
@@ -1639,6 +1647,12 @@ export function WorkspaceGantt({
                         onCommit={(value) =>
                           commitTaskDates(task.id, task.startDate, value)
                         }
+                        range={{
+                          start: task.startDate,
+                          end: task.dueDate,
+                          onCommitRange: (start, end) =>
+                            commitTaskDates(task.id, start, end),
+                        }}
                       />
                     </div>
                   </div>
@@ -1882,13 +1896,13 @@ export function WorkspaceGantt({
                   >
                     {start && end ? (
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px]"
+                        className="absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-slate-900/20"
                         style={{
                           ...barGeometry(start, end),
                           height: BAR_H,
                           backgroundColor: GANTT_BAR_MILESTONE_REMAINING,
                         }}
-                        title={`${row.title} · ${Math.round(fill)}%`}
+                        title={`${row.title} · ${Math.round(fill)}% · ${formatShortDate(start)} → ${formatShortDate(end)}`}
                       >
                         <div
                           className="absolute inset-y-0 left-0 transition-[width] duration-150"
@@ -1959,7 +1973,7 @@ export function WorkspaceGantt({
                 >
                   <div
                     className={cn(
-                      "absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px]",
+                      "absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-violet-900/25",
                       canDrag ? "cursor-grab active:cursor-grabbing" : "",
                       savingId === task.id ? "opacity-70" : "",
                       drag?.taskId === task.id
@@ -1983,7 +1997,7 @@ export function WorkspaceGantt({
                       canDrag ? (e) => startDrag(e, task, "move") : undefined
                     }
                   >
-                    {/* Completed portion (Excel: muted gray over purple remaining) */}
+                    {/* Completed portion stays darker purple so 100% bars remain visible */}
                     <div
                       className="absolute inset-y-0 left-0 transition-[width] duration-150"
                       style={{

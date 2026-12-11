@@ -155,8 +155,8 @@ export function clampRange(
   start: string,
   end: string
 ): { start: string; end: string } {
-  if (end < start) return { start, end: addDays(start, 1) };
-  if (start === end) return { start, end: addDays(start, 1) };
+  // Same-day is a valid 1-day task; only swap when end is before start.
+  if (end < start) return { start, end: start };
   return { start, end };
 }
 
