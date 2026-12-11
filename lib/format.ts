@@ -10,7 +10,14 @@ export function localDateInputValue(date = new Date()): string {
 
 function parseDate(value: string | null | undefined): Date | null {
   if (value == null || String(value).trim() === "") return null;
-  const date = new Date(value);
+  const raw = String(value).trim();
+  // YYYY-MM-DD must be local calendar day (UTC parse shifts the label).
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    const [y, m, d] = raw.slice(0, 10).split("-").map(Number);
+    const local = new Date(y, (m || 1) - 1, d || 1);
+    return Number.isNaN(local.getTime()) ? null : local;
+  }
+  const date = new Date(raw);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

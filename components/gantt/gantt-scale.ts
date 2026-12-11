@@ -36,7 +36,16 @@ export function dayKey(value: string | null | undefined): string | null {
   if (value == null) return null;
   const s = String(value).trim();
   if (!s) return null;
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  // Pure calendar date — trust the digits (no TZ shift).
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  // Datetime / timestamptz — use the viewer's local calendar day so labels
+  // and bars match what formatShortDate shows.
+  if (/^\d{4}-\d{2}-\d{2}/.test(s) || /\d{4}-\d{2}-\d{2}/.test(s)) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return toIsoDay(d);
+    const embedded = s.match(/\d{4}-\d{2}-\d{2}/);
+    if (embedded) return embedded[0];
+  }
   // Locale / Date-string fallbacks (still produce a stable calendar day).
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return null;
@@ -66,9 +75,11 @@ export function computeRange(
   const today = toIsoDay(new Date());
   const start = minIso(dates) ?? today;
   const end = maxIso(dates) ?? addDays(today, 30);
+  // Same-day (or inverted) pools still need a visible 1-day window.
+  const ordered = end < start ? { start: end, end: start } : { start, end };
   return {
-    start: addDays(start, -paddingDays),
-    end: addDays(end, paddingDays),
+    start: addDays(ordered.start, -paddingDays),
+    end: addDays(ordered.end, paddingDays),
   };
 }
 
@@ -78,6 +89,36 @@ export function dateToX(
   pxPerDay: number
 ): number {
   return diffDays(rangeStart, date) * pxPerDay;
+}
+
+/**
+ * Bar position clamped into the visible chart so schedules that start
+ * before rangeStart (or end after rangeEnd) still paint instead of
+ * being fully clipped by overflow:hidden ancestors.
+ */
+export function visibleBarGeometry(
+  startDate: string,
+  dueDate: string,
+  rangeStart: string,
+  rangeEnd: string,
+  pxPerDay: number,
+  chartWidth: number
+): { left: number; width: number } | null {
+  const start = dayKey(startDate);
+  const end = dayKey(dueDate);
+  if (!start || !end) return null;
+  const lo = start <= end ? start : end;
+  const hi = start <= end ? end : start;
+  if (hi < rangeStart || lo > rangeEnd) return null;
+
+  const rawLeft = dateToX(lo, rangeStart, pxPerDay);
+  const rawRight =
+    dateToX(hi, rangeStart, pxPerDay) + Math.max(pxPerDay, 12);
+  const left = Math.max(0, rawLeft);
+  const right = Math.min(chartWidth, rawRight);
+  const width = Math.max(Math.max(pxPerDay, 12), right - left);
+  if (width <= 0 || left >= chartWidth) return null;
+  return { left, width: Math.min(width, chartWidth - left) };
 }
 
 export function xToDate(

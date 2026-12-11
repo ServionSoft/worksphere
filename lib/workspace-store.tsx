@@ -1594,16 +1594,16 @@ export function WorkspaceStoreProvider({ children }: { children: ReactNode }) {
               ? patch.status
               : ("completed" as MilestoneStatus),
         };
-      } else {
-        setMilestones((prev) => {
-          const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
-          if (patch.progress !== undefined) {
-            const row = next.find((m) => m.id === id);
-            if (row) syncProjectProgress(row.projectId, next);
-          }
-          return next;
-        });
       }
+      // Always merge the patch locally (dates must stick even when cascading 100%).
+      setMilestones((prev) => {
+        const next = prev.map((m) => (m.id === id ? { ...m, ...patch } : m));
+        if (patch.progress !== undefined) {
+          const row = next.find((m) => m.id === id);
+          if (row) syncProjectProgress(row.projectId, next);
+        }
+        return next;
+      });
       runApi(
         () => patchApiMilestone(workspaceIdRef.current, id, patch),
         "Update milestone"

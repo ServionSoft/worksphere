@@ -221,7 +221,7 @@ export function GanttDateCell({
       <PopoverContent align="end" className="w-64 gap-3 p-3" sideOffset={6}>
         <PopoverHeader>
           <PopoverTitle className="text-xs">
-            {range ? "Task dates" : ariaLabel}
+            {range ? "Schedule dates" : ariaLabel}
           </PopoverTitle>
         </PopoverHeader>
         {range ? (

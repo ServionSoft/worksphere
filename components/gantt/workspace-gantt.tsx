@@ -40,6 +40,7 @@ import {
   maxIso,
   minIso,
   toIsoDay,
+  visibleBarGeometry,
   type GanttZoom,
 } from "@/components/gantt/gantt-scale";
 
@@ -447,19 +448,23 @@ export function WorkspaceGantt({
           );
         for (const t of milestoneTasks) assigned.add(t.id);
 
+        const milestoneSprints = allProjectSprints.filter(
+          (s) => s.milestoneId === m.id
+        );
         const datePool = milestoneTasks.flatMap((t) => {
           const kids = childrenByParent.get(t.id) ?? [];
           return [t, ...kids].flatMap((x) =>
             [x.startDate, x.dueDate].filter(Boolean)
           );
         });
+        if (m.startDate) datePool.push(m.startDate);
         if (m.dueDate) datePool.push(m.dueDate);
+        for (const sp of milestoneSprints) {
+          if (sp.startDate) datePool.push(sp.startDate);
+          if (sp.endDate) datePool.push(sp.endDate);
+        }
         const startDate = minIso(datePool);
         const endDate = maxIso(datePool);
-
-        const milestoneSprints = allProjectSprints.filter(
-          (s) => s.milestoneId === m.id
-        );
         const hasGroups =
           milestoneTasks.length > 0 || milestoneSprints.length > 0;
 
@@ -594,6 +599,12 @@ export function WorkspaceGantt({
         const live = taskById.get(row.task.id) ?? row.task;
         push(live.startDate);
         push(live.dueDate);
+      } else if (row.kind === "sprints") {
+        const list = projectSprints.get(row.projectId) ?? [];
+        for (const sp of list) {
+          push(sp.startDate);
+          push(sp.endDate);
+        }
       }
     }
     if (drag) {
@@ -609,7 +620,18 @@ export function WorkspaceGantt({
       (diffDays(range.start, range.end) + 1) * pxPerDay
     );
     return { rangeStart: range.start, rangeEnd: range.end, chartWidth: width };
-  }, [projects, tasks, milestones, sprints, rows, taskById, zoom, pxPerDay, drag]);
+  }, [
+    projects,
+    tasks,
+    milestones,
+    sprints,
+    projectSprints,
+    rows,
+    taskById,
+    zoom,
+    pxPerDay,
+    drag,
+  ]);
 
   // Always start the chart at the earliest schedule (Dec bars were off-screen).
   useEffect(() => {
@@ -1036,15 +1058,14 @@ export function WorkspaceGantt({
   }
 
   function barGeometry(startDate: string, dueDate: string) {
-    const start = dayKey(startDate) || startDate.slice(0, 10);
-    const end = dayKey(dueDate) || dueDate.slice(0, 10);
-    const left = dateToX(start, rangeStart, pxPerDay);
-    // Keep a readable minimum width at Month zoom (1-day bars were ~5px).
-    const width = Math.max(
-      Math.max(pxPerDay, 12),
-      (diffDays(start, end) + 1) * pxPerDay
+    return visibleBarGeometry(
+      startDate,
+      dueDate,
+      rangeStart,
+      rangeEnd,
+      pxPerDay,
+      chartWidth
     );
-    return { left, width };
   }
 
   const datedSprintList = useMemo(
@@ -1286,6 +1307,20 @@ export function WorkspaceGantt({
                               }
                             )
                           }
+                          range={{
+                            start: row.startDate,
+                            end: row.endDate || row.dueDate,
+                            onCommitRange: (start, end) =>
+                              commitMilestoneDates(
+                                row.milestoneId,
+                                start,
+                                end,
+                                {
+                                  startDate: row.startDate,
+                                  dueDate: row.endDate || row.dueDate,
+                                }
+                              ),
+                          }}
                         />
                       </div>
                       <div className="flex items-center">
@@ -1306,6 +1341,20 @@ export function WorkspaceGantt({
                               }
                             )
                           }
+                          range={{
+                            start: row.startDate,
+                            end: row.endDate || row.dueDate,
+                            onCommitRange: (start, end) =>
+                              commitMilestoneDates(
+                                row.milestoneId,
+                                start,
+                                end,
+                                {
+                                  startDate: row.startDate,
+                                  dueDate: row.endDate || row.dueDate,
+                                }
+                              ),
+                          }}
                         />
                       </div>
                     </div>
@@ -1754,9 +1803,9 @@ export function WorkspaceGantt({
             ) : null}
           </div>
 
-          {/* Chart body */}
+          {/* Chart body — overflow visible so clamped bars aren't clipped */}
           <div
-            className="relative"
+            className="relative overflow-visible"
             style={{ width: chartWidth, height: chartHeight }}
           >
             {ticks.map((tick) => (
@@ -1837,10 +1886,8 @@ export function WorkspaceGantt({
                   >
                     {list.map((sp, i) => {
                       if (!sp.startDate || !sp.endDate) return null;
-                      const { left, width } = barGeometry(
-                        sp.startDate,
-                        sp.endDate
-                      );
+                      const geo = barGeometry(sp.startDate, sp.endDate);
+                      if (!geo) return null;
                       const active = activeSprintId === sp.id;
                       return (
                         <button
@@ -1851,7 +1898,11 @@ export function WorkspaceGantt({
                             sprintColor(i),
                             active && "ring-2 ring-offset-1 ring-sky-700"
                           )}
-                          style={{ left, width: Math.max(width, 72), height: 24 }}
+                          style={{
+                            left: geo.left,
+                            width: Math.max(geo.width, 72),
+                            height: 24,
+                          }}
                           title={`${sp.name} · ${formatShortDate(sp.startDate)} → ${formatShortDate(sp.endDate)}`}
                           onClick={() =>
                             setActiveSprintId((prev) =>
@@ -1890,6 +1941,10 @@ export function WorkspaceGantt({
               if (row.kind === "sprint-group") {
                 const linked =
                   activeSprintId != null && row.sprintId === activeSprintId;
+                const sprintGeo =
+                  row.startDate && row.endDate
+                    ? barGeometry(row.startDate, row.endDate)
+                    : null;
                 return (
                   <div
                     key={row.key}
@@ -1899,7 +1954,7 @@ export function WorkspaceGantt({
                     )}
                     style={{ top, height }}
                   >
-                    {row.startDate && row.endDate ? (
+                    {sprintGeo ? (
                       <div
                         className={cn(
                           "absolute top-1/2 flex -translate-y-1/2 items-center overflow-hidden rounded-full px-2 text-[10px] font-semibold shadow-sm",
@@ -1908,7 +1963,8 @@ export function WorkspaceGantt({
                             : "bg-slate-400 text-white"
                         )}
                         style={{
-                          ...barGeometry(row.startDate, row.endDate),
+                          left: sprintGeo.left,
+                          width: sprintGeo.width,
                           height: 22,
                         }}
                         title={row.title}
@@ -1930,21 +1986,24 @@ export function WorkspaceGantt({
                     milestoneProgressDraft[row.milestoneId] ?? row.progress
                   )
                 );
+                const milestoneGeo =
+                  start && end ? barGeometry(start, end) : null;
                 return (
                   <div
                     key={row.key}
                     className="absolute inset-x-0 border-b border-border bg-muted/5"
                     style={{ top, height }}
                   >
-                    {start && end ? (
+                    {milestoneGeo ? (
                       <div
-                        className="absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-slate-900/20"
+                        className="absolute top-1/2 z-[1] -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-slate-900/25"
                         style={{
-                          ...barGeometry(start, end),
+                          left: milestoneGeo.left,
+                          width: milestoneGeo.width,
                           height: BAR_H,
                           backgroundColor: GANTT_BAR_MILESTONE_REMAINING,
                         }}
-                        title={`${row.title} · ${Math.round(fill)}% · ${formatShortDate(start)} → ${formatShortDate(end)}`}
+                        title={`${row.title} · ${Math.round(fill)}% · ${formatShortDate(start!)} → ${formatShortDate(end!)}`}
                       >
                         <div
                           className="absolute inset-y-0 left-0 transition-[width] duration-150"
@@ -1954,11 +2013,17 @@ export function WorkspaceGantt({
                           }}
                         />
                       </div>
-                    ) : row.dueDate ? (
+                    ) : row.dueDate && dayKey(row.dueDate) ? (
                       <div
                         className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45"
                         style={{
-                          left: dateToX(row.dueDate, rangeStart, pxPerDay),
+                          left: Math.max(
+                            0,
+                            Math.min(
+                              chartWidth - 12,
+                              dateToX(row.dueDate, rangeStart, pxPerDay)
+                            )
+                          ),
                           backgroundColor: GANTT_BAR_MILESTONE_REMAINING,
                         }}
                         title={`${row.title} · ${formatShortDate(row.dueDate)}`}
@@ -1989,19 +2054,32 @@ export function WorkspaceGantt({
                 );
               }
 
-              const { left, width } = barGeometry(
-                task.startDate,
-                task.dueDate
-              );
+              const geo = barGeometry(task.startDate, task.dueDate);
+              if (!geo) {
+                return (
+                  <div
+                    key={row.key}
+                    className={cn(
+                      "absolute inset-x-0 border-b border-border",
+                      linked && "bg-violet-500/[0.04]"
+                    )}
+                    style={{ top, height }}
+                    title={`${task.title} · dates outside visible range`}
+                  />
+                );
+              }
+              const { left, width } = geo;
               const canDrag = interactive && !savingId;
               const outsideSprint =
                 row.sprintId &&
                 (() => {
                   const sp = sprintById.get(row.sprintId);
                   if (!sp?.startDate || !sp.endDate) return false;
-                  return (
-                    task.startDate < sp.startDate || task.dueDate > sp.endDate
-                  );
+                  const taskStart = dayKey(task.startDate) || task.startDate;
+                  const taskDue = dayKey(task.dueDate) || task.dueDate;
+                  const spStart = dayKey(sp.startDate) || sp.startDate;
+                  const spEnd = dayKey(sp.endDate) || sp.endDate;
+                  return taskStart < spStart || taskDue > spEnd;
                 })();
 
               return (
@@ -2015,7 +2093,7 @@ export function WorkspaceGantt({
                 >
                   <div
                     className={cn(
-                      "absolute top-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-violet-900/25",
+                      "absolute top-1/2 z-[1] -translate-y-1/2 overflow-hidden rounded-[2px] ring-1 ring-violet-900/25",
                       canDrag ? "cursor-grab active:cursor-grabbing" : "",
                       savingId === task.id ? "opacity-70" : "",
                       drag?.taskId === task.id
