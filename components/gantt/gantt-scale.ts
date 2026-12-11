@@ -37,20 +37,21 @@ export function dayKey(value: string | null | undefined): string | null {
   if (value == null) return null;
   const s = String(value).trim();
   if (!s) return null;
-  // Pure calendar date — trust the digits (no TZ shift).
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // Datetime / timestamptz — use the viewer's local calendar day so labels
-  // and bars match what formatShortDate shows.
-  if (/^\d{4}-\d{2}-\d{2}/.test(s) || /\d{4}-\d{2}-\d{2}/.test(s)) {
-    const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) return toIsoDay(d);
-    const embedded = s.match(/\d{4}-\d{2}-\d{2}/);
-    if (embedded) return embedded[0];
-  }
-  // Locale / Date-string fallbacks (still produce a stable calendar day).
+  // Leading ISO calendar date (API / <input type="date">) — no TZ shift.
+  const leading = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (leading) return leading[1];
+  // Embedded ISO (e.g. full locale Date string with a YYYY-MM-DD inside).
+  const embedded = s.match(/\d{4}-\d{2}-\d{2}/);
+  if (embedded) return embedded[0];
+  // Locale strings MUST include a 4-digit year. Bare "Sep 15" parses as 2001
+  // in Chromium — never accept that.
+  if (!/\b\d{4}\b/.test(s)) return null;
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return null;
-  return toIsoDay(d);
+  const key = toIsoDay(d);
+  const y = Number(key.slice(0, 4));
+  if (y < 2000 || y > 2100) return null;
+  return key;
 }
 
 export function minIso(dates: string[]): string | null {
