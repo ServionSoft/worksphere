@@ -9,7 +9,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { formatShortDate } from "@/lib/format";
+import { dayKey } from "@/components/gantt/gantt-scale";
+import { formatDate, formatShortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const PROGRESS_PRESETS = [0, 25, 50, 75, 100] as const;
@@ -18,9 +19,18 @@ function clampProgress(n: number) {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
+/** Normalize any stored date to YYYY-MM-DD for `<input type="date">`. */
 function toDateInputValue(iso: string | null | undefined): string {
-  if (!iso) return "";
-  return iso.slice(0, 10);
+  return dayKey(iso) || "";
+}
+
+function DatePreview({ iso }: { iso: string }) {
+  if (!iso) return null;
+  return (
+    <p className="text-[11px] font-medium tabular-nums text-foreground">
+      {formatDate(iso)}
+    </p>
+  );
 }
 
 export function GanttProgressCell({
@@ -193,7 +203,7 @@ export function GanttDateCell({
   if (disabled) {
     return (
       <span className="px-1.5 text-[11px] tabular-nums text-muted-foreground">
-        {hasValue ? formatShortDate(String(value)) : "—"}
+        {hasValue ? formatShortDate(current) : "—"}
       </span>
     );
   }
@@ -214,18 +224,18 @@ export function GanttDateCell({
         )}
       >
         <span className="truncate text-[11px] font-medium tabular-nums">
-          {hasValue ? formatShortDate(String(value)) : emptyLabel}
+          {hasValue ? formatShortDate(current) : emptyLabel}
         </span>
         <CalendarDays className="size-3 shrink-0 opacity-50" />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 gap-3 p-3" sideOffset={6}>
+      <PopoverContent align="end" className="w-72 gap-3 p-3" sideOffset={6}>
         <PopoverHeader>
           <PopoverTitle className="text-xs">
             {range ? "Schedule dates" : ariaLabel}
           </PopoverTitle>
         </PopoverHeader>
         {range ? (
-          <div className="grid gap-2">
+          <div className="grid gap-3">
             <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
               Start
               <input
@@ -239,6 +249,7 @@ export function GanttDateCell({
                 }}
                 className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
               />
+              <DatePreview iso={draftStart} />
             </label>
             <label className="grid gap-1 text-[11px] font-medium text-muted-foreground">
               End / Deadline
@@ -250,11 +261,12 @@ export function GanttDateCell({
                 onChange={(e) => setDraftEnd(e.target.value)}
                 className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
               />
+              <DatePreview iso={draftEnd} />
             </label>
             <button
               type="button"
               disabled={!canApplyRange}
-              className="mt-1 h-8 w-full rounded-md bg-violet-600 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
+              className="h-8 w-full rounded-md bg-violet-600 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-40"
               onClick={() => {
                 if (!draftStart || !draftEnd) return;
                 range.onCommitRange(draftStart, draftEnd);
@@ -265,7 +277,7 @@ export function GanttDateCell({
             </button>
           </div>
         ) : (
-          <div className="grid gap-2">
+          <div className="grid gap-3">
             <input
               key={inputKey || inputId}
               id={inputId}
@@ -274,6 +286,7 @@ export function GanttDateCell({
               onChange={(e) => setDraft(e.target.value)}
               className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
             />
+            <DatePreview iso={draft} />
             <button
               type="button"
               disabled={!canApplySingle}

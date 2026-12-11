@@ -1116,7 +1116,7 @@ export function WorkspaceGantt({
         >
           {scheduleLayout ? (
             <div
-              className="sticky left-0 z-20 grid border-b border-r border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+              className="sticky left-0 z-20 grid overflow-hidden border-b border-r border-border bg-muted/40 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
               style={{
                 height: HEADER_H,
                 gridTemplateColumns: `${COL_TASK}px ${COL_ASSIGNED}px ${COL_PROGRESS}px ${COL_START}px ${COL_END}px`,
@@ -1145,7 +1145,7 @@ export function WorkspaceGantt({
             </div>
           )}
           <div
-            className="relative border-b border-border bg-muted/30"
+            className="relative overflow-hidden border-b border-border bg-muted/30"
             style={{ height: HEADER_H, width: chartWidth }}
           >
             {ticks.map((tick) => (
