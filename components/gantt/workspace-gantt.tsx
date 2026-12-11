@@ -35,6 +35,7 @@ import {
   clampRangeToWindow,
   computeRange,
   dateToX,
+  dayKey,
   diffDays,
   maxIso,
   minIso,
@@ -469,11 +470,16 @@ export function WorkspaceGantt({
           projectId: project.id,
           milestoneId: m.id,
           title: m.title,
-          dueDate: m.dueDate,
+          dueDate: dayKey(m.dueDate) || m.dueDate,
           status: m.status,
           progress: m.progress ?? 0,
-          startDate: m.startDate || startDate,
-          endDate: m.dueDate || endDate,
+          startDate:
+            dayKey(m.startDate) ||
+            dayKey(startDate) ||
+            m.startDate ||
+            startDate,
+          endDate:
+            dayKey(m.dueDate) || dayKey(endDate) || m.dueDate || endDate,
           hasChildren: hasGroups,
         });
 
@@ -549,26 +555,50 @@ export function WorkspaceGantt({
     [drag, taskById]
   );
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+
   const { rangeStart, rangeEnd, chartWidth } = useMemo(() => {
     const dates: string[] = [];
+    const push = (value: string | null | undefined) => {
+      const key = dayKey(value);
+      if (key) dates.push(key);
+    };
     for (const p of projects) {
-      if (p.startDate) dates.push(p.startDate);
-      if (p.dueDate) dates.push(p.dueDate);
+      push(p.startDate);
+      push(p.dueDate);
     }
     for (const t of tasks) {
-      if (t.startDate) dates.push(t.startDate);
-      if (t.dueDate) dates.push(t.dueDate);
+      push(t.startDate);
+      push(t.dueDate);
     }
     for (const m of milestones) {
-      if (m.startDate) dates.push(m.startDate);
-      if (m.dueDate) dates.push(m.dueDate);
+      push(m.startDate);
+      push(m.dueDate);
     }
     for (const s of sprints) {
-      if (s.startDate) dates.push(s.startDate);
-      if (s.endDate) dates.push(s.endDate);
+      push(s.startDate);
+      push(s.endDate);
+    }
+    // Include every date the left columns / bars actually paint (derived
+    // milestone windows, sprint pills, etc.) so Dec work isn't clipped
+    // when the raw milestone.startDate field is empty.
+    for (const row of rows) {
+      if (row.kind === "milestone") {
+        push(row.startDate);
+        push(row.endDate);
+        push(row.dueDate);
+      } else if (row.kind === "sprint-group") {
+        push(row.startDate);
+        push(row.endDate);
+      } else if (row.kind === "task") {
+        const live = taskById.get(row.task.id) ?? row.task;
+        push(live.startDate);
+        push(live.dueDate);
+      }
     }
     if (drag) {
-      dates.push(drag.liveStart, drag.liveDue);
+      push(drag.liveStart);
+      push(drag.liveDue);
     }
     const range = computeRange(
       dates,
@@ -579,7 +609,14 @@ export function WorkspaceGantt({
       (diffDays(range.start, range.end) + 1) * pxPerDay
     );
     return { rangeStart: range.start, rangeEnd: range.end, chartWidth: width };
-  }, [projects, tasks, milestones, sprints, zoom, pxPerDay, drag]);
+  }, [projects, tasks, milestones, sprints, rows, taskById, zoom, pxPerDay, drag]);
+
+  // Always start the chart at the earliest schedule (Dec bars were off-screen).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollLeft = 0;
+  }, [rangeStart, zoom, projects]);
 
   const ticks = useMemo(
     () => buildTicks(rangeStart, rangeEnd, zoom, pxPerDay),
@@ -999,11 +1036,13 @@ export function WorkspaceGantt({
   }
 
   function barGeometry(startDate: string, dueDate: string) {
-    const left = dateToX(startDate, rangeStart, pxPerDay);
+    const start = dayKey(startDate) || startDate.slice(0, 10);
+    const end = dayKey(dueDate) || dueDate.slice(0, 10);
+    const left = dateToX(start, rangeStart, pxPerDay);
     // Keep a readable minimum width at Month zoom (1-day bars were ~5px).
     const width = Math.max(
       Math.max(pxPerDay, 12),
-      (diffDays(startDate, dueDate) + 1) * pxPerDay
+      (diffDays(start, end) + 1) * pxPerDay
     );
     return { left, width };
   }
@@ -1046,7 +1085,10 @@ export function WorkspaceGantt({
         </span>
       </div>
 
-      <div className="overflow-auto rounded-xl border border-border bg-card">
+      <div
+        ref={scrollRef}
+        className="overflow-auto rounded-xl border border-border bg-card"
+      >
         <div
           className="grid"
           style={{ gridTemplateColumns: `${leftWidth}px ${chartWidth}px` }}

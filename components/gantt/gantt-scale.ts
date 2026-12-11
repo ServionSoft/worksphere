@@ -31,14 +31,30 @@ export function diffDays(a: string, b: string): number {
   return Math.round(ms / 86400000);
 }
 
+/** Normalize any date-ish string to YYYY-MM-DD for range math. */
+export function dayKey(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  // Locale / Date-string fallbacks (still produce a stable calendar day).
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return null;
+  return toIsoDay(d);
+}
+
 export function minIso(dates: string[]): string | null {
-  const valid = dates.filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d));
+  const valid = dates
+    .map((d) => dayKey(d))
+    .filter((d): d is string => Boolean(d));
   if (valid.length === 0) return null;
   return valid.reduce((a, b) => (a < b ? a : b));
 }
 
 export function maxIso(dates: string[]): string | null {
-  const valid = dates.filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d));
+  const valid = dates
+    .map((d) => dayKey(d))
+    .filter((d): d is string => Boolean(d));
   if (valid.length === 0) return null;
   return valid.reduce((a, b) => (a > b ? a : b));
 }
