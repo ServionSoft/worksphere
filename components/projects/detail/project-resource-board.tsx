@@ -182,10 +182,10 @@ export function ProjectResourceBoard({ project }: { project: Project }) {
             <option value="unavailable">unavailable</option>
           </select>
           <Input
-            className="max-w-[220px]"
-            placeholder="Sprint id filter (optional)"
+            className="max-w-[280px]"
+            placeholder="Sprint UUID filter (optional)"
             value={sprintId}
-            onChange={(e) => setSprintId(e.target.value)}
+            onChange={(e) => setSprintId(e.target.value.trim())}
           />
           {board ? (
             <Badge variant="secondary">

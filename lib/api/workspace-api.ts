@@ -803,6 +803,9 @@ export interface AssigneeSuggestion {
   advisory: boolean;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export function getApiResourceBoard(
   workspaceId: string,
   opts?: {
@@ -813,8 +816,13 @@ export function getApiResourceBoard(
   }
 ) {
   const params = new URLSearchParams();
-  if (opts?.projectId) params.set("projectId", opts.projectId);
-  if (opts?.sprintId) params.set("sprintId", opts.sprintId);
+  if (opts?.projectId && UUID_RE.test(opts.projectId)) {
+    params.set("projectId", opts.projectId);
+  }
+  // Never send placeholder / partial values like "0" — PG uuid cast 500s.
+  if (opts?.sprintId && UUID_RE.test(opts.sprintId)) {
+    params.set("sprintId", opts.sprintId);
+  }
   if (opts?.skill) params.set("skill", opts.skill);
   if (opts?.availability) params.set("availability", opts.availability);
   const q = params.toString();
