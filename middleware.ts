@@ -50,8 +50,6 @@ function requiredPortal(pathname: string): PortalHint | null {
     pathname === "/" ||
     pathname.startsWith("/projects") ||
     pathname.startsWith("/my-work") ||
-    pathname.startsWith("/boards") ||
-    pathname.startsWith("/calendar") ||
     pathname.startsWith("/timeline") ||
     pathname.startsWith("/approvals") ||
     pathname.startsWith("/team") ||

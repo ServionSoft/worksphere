@@ -1,10 +1,5 @@
-import { RequireSession } from "@/components/auth/auth-guard";
-import { GlobalBoards } from "@/components/admin/global-boards";
+import { redirect } from "next/navigation";
 
 export default function BoardsPage() {
-  return (
-    <RequireSession>
-      <GlobalBoards />
-    </RequireSession>
-  );
+  redirect("/projects");
 }

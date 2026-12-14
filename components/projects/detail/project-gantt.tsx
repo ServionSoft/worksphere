@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { WorkspaceGantt } from "@/components/gantt/workspace-gantt";
+import { AdminOverrideBanner } from "@/components/projects/detail/admin-override-banner";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/shared/section-card";
 import {
@@ -506,6 +507,16 @@ export function ProjectGantt({
         ) : undefined
       }
     >
+      {interactive ? (
+        <AdminOverrideBanner
+          projectId={project.id}
+          className="mb-3"
+          onAuthorized={() => {
+            void reloadSprints();
+            void reloadWorkspaceData();
+          }}
+        />
+      ) : null}
       <WorkspaceGantt
         projects={[project]}
         tasks={tasks}

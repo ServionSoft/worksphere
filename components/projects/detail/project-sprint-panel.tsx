@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AdminOverrideBanner } from "@/components/projects/detail/admin-override-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -278,6 +279,11 @@ export function ProjectSprintPanel({
     : [];
 
   return (
+    <div className="flex flex-col gap-4">
+      <AdminOverrideBanner
+        projectId={project.id}
+        onAuthorized={() => void reload()}
+      />
     <div className="grid gap-4 lg:grid-cols-[minmax(200px,260px)_1fr]">
       <SectionCard title="Milestones" bodyClassName="p-0">
         <ul className="divide-y divide-border">
@@ -642,6 +648,7 @@ export function ProjectSprintPanel({
           </SectionCard>
         )}
       </div>
+    </div>
     </div>
   );
 }

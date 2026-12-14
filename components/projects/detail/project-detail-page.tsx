@@ -33,6 +33,7 @@ import { ProjectDocumentWorkspace } from "@/components/projects/detail/project-d
 import { ProjectApprovals } from "@/components/projects/detail/project-approvals";
 import { ProjectActivity } from "@/components/projects/detail/project-activity";
 import { MilestoneFinancePanel } from "@/components/projects/detail/milestone-finance-panel";
+import { AdminOverrideStatusBadge } from "@/components/projects/detail/admin-override-banner";
 import {
   WorkItemDetailSheet,
   type WorkItemSelection,
@@ -47,6 +48,8 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { demoId } from "@/lib/demo-clock";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useRequiredAuth } from "@/lib/auth-store";
+import { getApiProjectOnboarding } from "@/lib/api/workspace-api";
+import { isApiDataSource } from "@/lib/data-source";
 import { useWorkspaceStore } from "@/lib/workspace-store";
 import { toast } from "sonner";
 
@@ -122,6 +125,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
     projects,
     tasks,
     milestones,
+    workspaceId,
     addTask,
   } = useWorkspaceStore();
 
@@ -140,7 +144,26 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [detailSelection, setDetailSelection] =
     useState<WorkItemSelection>(null);
+  const [adminOverrideActive, setAdminOverrideActive] = useState(false);
   const allowDelete = canDeleteProjects(user.role);
+
+  useEffect(() => {
+    if (!isApiDataSource() || !workspaceId) {
+      setAdminOverrideActive(false);
+      return;
+    }
+    let cancelled = false;
+    void getApiProjectOnboarding(workspaceId, projectId)
+      .then((o) => {
+        if (!cancelled) setAdminOverrideActive(Boolean(o.adminOverrideActive));
+      })
+      .catch(() => {
+        if (!cancelled) setAdminOverrideActive(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, projectId]);
 
   function openMilestoneDetail(id: string) {
     setDetailSelection({ kind: "milestone", id });
@@ -260,6 +283,7 @@ export function ProjectDetailPage({ projectId }: ProjectDetailPageProps) {
               </h1>
               <ProjectStatusBadge status={project.status} />
               <PriorityBadge priority={project.priority} />
+              {adminOverrideActive ? <AdminOverrideStatusBadge /> : null}
             </div>
             <div className="mt-1.5 flex flex-col gap-1 text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1">
               <span>

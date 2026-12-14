@@ -3,8 +3,6 @@ import {
   LayoutDashboard,
   CheckSquare,
   FolderKanban,
-  Columns3,
-  CalendarDays,
   GanttChart,
   BadgeCheck,
   Bell,
@@ -36,8 +34,6 @@ export const mainNavGroups: SidebarNavGroup[] = [
       { title: "Overview", href: "/", icon: LayoutDashboard, ready: true },
       { title: "My Work", href: "/my-work", icon: CheckSquare, ready: true },
       { title: "Projects", href: "/projects", icon: FolderKanban, ready: true },
-      { title: "Tasks & Boards", href: "/boards", icon: Columns3, ready: true },
-      { title: "Calendar", href: "/calendar", icon: CalendarDays, ready: true },
       {
         title: "Timeline & Gantt",
         href: "/timeline",

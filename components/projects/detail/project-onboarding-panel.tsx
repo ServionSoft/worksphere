@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import {
+  AdminOverrideBanner,
+  AdminOverrideStatusBadge,
+} from "@/components/projects/detail/admin-override-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -94,6 +98,10 @@ export function ProjectOnboardingPanel({ project }: { project: Project }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <AdminOverrideBanner
+        projectId={project.id}
+        onAuthorized={() => void reload()}
+      />
       <SectionCard
         title="Project onboarding"
         description="Complete required steps after client approval. Production plan approval stays blocked until ready."
@@ -127,6 +135,9 @@ export function ProjectOnboardingPanel({ project }: { project: Project }) {
                   Missing: {onboarding.missingSteps.join(", ") || "—"}
                 </span>
               )}
+              {onboarding.adminOverrideActive ? (
+                <AdminOverrideStatusBadge />
+              ) : null}
             </div>
             <ul className="space-y-2">
               {(Object.keys(STEP_LABELS) as (keyof ProjectOnboarding["checklist"])[]).map(

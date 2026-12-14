@@ -1,10 +1,5 @@
-import { RequireSession } from "@/components/auth/auth-guard";
-import { GlobalCalendar } from "@/components/admin/global-calendar";
+import { redirect } from "next/navigation";
 
 export default function CalendarPage() {
-  return (
-    <RequireSession>
-      <GlobalCalendar />
-    </RequireSession>
-  );
+  redirect("/projects");
 }

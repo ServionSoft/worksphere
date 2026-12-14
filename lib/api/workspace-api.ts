@@ -372,6 +372,32 @@ export interface ProjectOnboarding {
   productionPlanBaselineId: string | null;
   productionReady: boolean;
   missingSteps: string[];
+  adminOverrideActive?: boolean;
+  adminOverride?: {
+    id: string;
+    authorizedAt: string;
+    authorizedByName: string;
+    reason: string;
+  } | null;
+}
+
+export interface ProjectAdminOverride {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  authorizedByProfileId: string;
+  authorizedByName: string;
+  authorizedAt: string;
+  reason: string;
+  missingPrerequisites: Record<string, boolean>;
+  active: boolean;
+}
+
+export interface ProjectAdminOverrideState {
+  override: ProjectAdminOverride | null;
+  productionAuthorized: boolean;
+  missingPrerequisites: Record<string, boolean>;
+  clientApprovalPending: boolean;
 }
 
 export interface LegalDocument {
@@ -528,12 +554,37 @@ export function patchApiProjectOnboarding(
   );
 }
 
+export function getApiProjectAdminOverride(
+  workspaceId: string,
+  projectId: string
+) {
+  return apiFetch<ProjectAdminOverrideState>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/admin-override`,
+    { workspaceId }
+  );
+}
+
+export function postApiProjectAdminOverride(
+  workspaceId: string,
+  projectId: string,
+  reason: string
+) {
+  return apiFetch<ProjectAdminOverride>(
+    `/api/workspaces/${workspaceId}/projects/${projectId}/admin-override`,
+    {
+      method: "POST",
+      workspaceId,
+      body: JSON.stringify({ reason }),
+    }
+  );
+}
+
 export interface Sprint {
   id: string;
   workspaceId: string;
   projectId: string;
   milestoneId: string;
-  productionPlanBaselineId: string;
+  productionPlanBaselineId: string | null;
   name: string;
   description: string;
   sprintNumber: number;

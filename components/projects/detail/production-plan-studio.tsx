@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { WorkPackagesPanel } from "@/components/admin/work-packages-panel";
+import { AdminOverrideBanner } from "@/components/projects/detail/admin-override-banner";
 import { ProjectSprintPanel } from "@/components/projects/detail/project-sprint-panel";
 import { SectionCard } from "@/components/shared/section-card";
 import { Badge } from "@/components/ui/badge";
@@ -525,11 +526,13 @@ export function ProductionPlanStudio({
               </div>
             }
           >
+            <AdminOverrideBanner projectId={project.id} className="mb-2" />
             {project.onboardingStatus && project.onboardingStatus !== "ready" ? (
               <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                 Onboarding is {project.onboardingStatus.replace(/_/g, " ")}.
                 Complete the Onboarding tab before approving this production
-                plan. Plan edits never mutate the approved contract baseline
+                plan, or use admin override to plan internally. Plan edits never
+                mutate the approved contract baseline
                 {project.activeBaselineId
                   ? ` (${project.activeBaselineId.slice(0, 8)}…)`
                   : ""}
